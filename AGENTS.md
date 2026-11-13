@@ -18,7 +18,7 @@ The web app is NOT the farmer application. `android/` holds the Raithanna farmer
 ## 2. Non-negotiable restrictions
 
 - Do not create a farmer application. The exceptions are the admin-only farmer lot register of ADR-026 and the
-  read-only Raithanna Android advisory app of ADR-030 (farmers never create or edit lots).
+  Raithanna Android advisory app of ADR-030 (farmers may add lots for themselves, ADR-042, but never edit or delete them).
 - Do not introduce authentication beyond the single admin password and device key of ADR-024 and the
   per-lot farmer token of ADR-030.
 - Do not introduce a database.

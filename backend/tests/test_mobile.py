@@ -11,19 +11,30 @@ from app.services import advisory_script as S
 from app.services import mobile_service, narration, tts
 from tests.conftest import make_test_series
 
+def legacy_mandi(lot_id):
+    """Simulate a lot saved before ADR-032 that still lists a mandi without data."""
+    from app.services import lot_service
+    lots = lot_service._load()
+    for x in lots:
+        if x["id"] == lot_id:
+            x["mandis"].append({"market": "Nowhere", "district": None, "state": None, "distance_km": 5})
+    lot_service._save(lots)
+
+
 ADM = {"X-Admin-Password": "admin-secret"}
 LOT = {
     "farmer_name": "Test Farmer", "phone": "+91 98480 12345", "village": "Test Village", "state": "Test State",
     "commodity": "Onion", "quantity_quintals": 10, "total_cost": 15000, "transport_rate_per_quintal_km": 2,
     "market_fee_pct": 2, "storage_option": "home_ambient",
     "mandis": [{"market": "A", "distance_km": 10}, {"market": "B", "distance_km": 100},
-               {"market": "Nowhere", "distance_km": 5}],
+               ],
 }
 
 
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("ADMIN_PASSWORD", "admin-secret")
+    monkeypatch.setenv("LOT_COMMODITIES", "Onion")  # the TEST series crop
     monkeypatch.setenv("MOBILE_LINK_SECRET", "test-secret")
     get_settings.cache_clear()
     mobile_service._compare_cache.clear()
@@ -36,7 +47,9 @@ def client(monkeypatch):
     pd.concat([a, b]).to_parquet(s.market_prices_path, index=False)
     training.train(s.market_prices_path, s.models_dir, ("random_forest",))
     c = TestClient(app)
-    c.post("/api/v1/admin/lots", json=LOT, headers=ADM).raise_for_status()
+    r = c.post("/api/v1/admin/lots", json=LOT, headers=ADM)
+    r.raise_for_status()
+    legacy_mandi(r.json()["data"]["id"])
     return c
 
 
@@ -181,3 +194,158 @@ def test_formatting_helpers():
     assert S.crop_name("Paddy (Dhan)(Common)", "en") == "Paddy"
     assert S.crop_name("Dragon Fruit", "te") == "Dragon Fruit"  # unknown crop keeps its name
     assert mobile_service.phone_key("+91 98480-12345") == "9848012345"
+
+
+def test_provider_selection(monkeypatch):
+    def pick(**env):
+        for k in ("TTS_PROVIDER", "AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION"):
+            monkeypatch.setenv(k, env.get(k, ""))
+        get_settings.cache_clear()
+        return tts.provider()
+
+    assert pick(TTS_PROVIDER="auto").name == "edge"  # no key: free Edge voices
+    assert pick(TTS_PROVIDER="auto", AZURE_SPEECH_KEY="k", AZURE_SPEECH_REGION="centralindia").name == "azure"  # key wins
+    assert pick(TTS_PROVIDER="edge", AZURE_SPEECH_KEY="k", AZURE_SPEECH_REGION="r").name == "edge"
+    for env in ({"TTS_PROVIDER": "none"}, {"TTS_PROVIDER": "azure"}):
+        with pytest.raises(Exception) as e:
+            pick(**env)
+        assert getattr(e.value, "code", "") == "not_configured"
+
+
+def test_cache_key_differs_by_provider():
+    assert tts.audio_key("lot", "greeting", "te", "edge:v", "x") != tts.audio_key("lot", "greeting", "te", "azure:v", "x")
+
+
+def test_raithanna_alert_flow(client):
+    lot_id, h = _auth(client)
+    a = f"/api/v1/mobile/lots/{lot_id}/alert"
+    assert client.get(a).status_code == 401  # needs the farmer token
+    assert client.get(a, headers=h).json()["data"]["alert"] is None
+    sent = client.post(f"/api/v1/admin/lots/{lot_id}/alert", headers=ADM).json()["data"]
+    assert sent["status"] == "pending"
+    assert client.post(f"/api/v1/admin/lots/{lot_id}/alert").status_code == 401  # admin only
+    got = client.get(a, headers=h).json()["data"]["alert"]
+    assert got["id"] == sent["id"]
+    assert client.post(f"{a}/{sent['id']}", json={"status": "ringing"}, headers=h).json()["data"]["status"] == "ringing"
+    assert client.post(f"{a}/{sent['id']}", json={"status": "answered"}, headers=h).json()["data"]["status"] == "answered"
+    assert client.post(f"{a}/{sent['id']}", json={"status": "declined"}, headers=h).json()["data"]["status"] == "answered"
+    assert client.post(f"{a}/wrongid", json={"status": "ringing"}, headers=h).status_code == 404
+    listed = client.get("/api/v1/admin/lots", headers=ADM).json()["data"][0]
+    assert listed["alert"]["status"] == "answered"
+
+
+def test_alert_expires(client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from app.services import lot_service
+    lot_id, h = _auth(client)
+    client.post(f"/api/v1/admin/lots/{lot_id}/alert", headers=ADM)
+    old = (datetime.now(timezone.utc) - timedelta(minutes=lot_service.ALERT_TTL_MINUTES + 1)).isoformat()
+    alerts = lot_service._load_alerts(); alerts[lot_id]["created_at"] = old; lot_service._save_alerts(alerts)
+    assert client.get(f"/api/v1/mobile/lots/{lot_id}/alert", headers=h).json()["data"]["alert"]["status"] == "expired"
+
+
+def test_progressive_levels(client):
+    lot_id, h = _auth(client)
+    post = lambda **b: client.post(f"/api/v1/mobile/lots/{lot_id}/advisory", json={"language": "te", **b}, headers=h).json()["data"]  # noqa: E731
+    s = post(stage="summary")
+    assert s["segment"]["level"] == 1 and s["segment"]["focus_market"] in {"A", "B"}
+    assert "ఒకటి" in s["script"] and "మూడు" in s["script"]  # spoken button menu
+    m = post(stage="market", market="A")
+    assert m["segment"]["level"] == 2 and "క్వింటాల్" in m["script"] and "A మార్కెట్‌లో" in m["script"]
+    first = post(stage="markets", offset=0)["segment"]
+    assert first["level"] == 3 and len(first["markets"]) == 2 and first["next_offset"] is None  # 2 mandis fit one chunk
+    allm = post(stage="markets", offset=0)
+    assert "Nowhere" in allm["script"]  # mandi without data is named, not dropped
+
+
+def test_auto_call_on_change(client, monkeypatch):
+    import json
+
+    from app.services import lot_service
+    monkeypatch.setenv("AUTO_CALL_COMMODITIES", "Onion")
+    get_settings.cache_clear()
+    lot_id, h = _auth(client)
+    first = client.post("/api/v1/admin/lots/auto-call/check", headers=ADM).json()["data"]
+    assert first[0]["status"] == "baseline recorded"
+    assert client.post("/api/v1/admin/lots/auto-call/check", headers=ADM).json()["data"][0]["status"] == "no change"
+    # Simulate that the previous check had a different best mandi.
+    p = lot_service._watch_path()
+    w = json.loads(p.read_text()); w[lot_id]["market"] = "Somewhere else"; p.write_text(json.dumps(w))
+    assert client.post("/api/v1/admin/lots/auto-call/check", headers=ADM).json()["data"][0]["status"] == "called"
+    alert = client.get(f"/api/v1/mobile/lots/{lot_id}/alert", headers=h).json()["data"]["alert"]
+    assert alert["status"] == "pending" and alert["source"] == "auto"
+    s = client.post(f"/api/v1/mobile/lots/{lot_id}/advisory", json={"stage": "summary", "language": "te"}, headers=h).json()["data"]
+    assert s["script"].startswith("బాబాయ్, ధరల్లో మార్పు వచ్చింది")
+    # Not called again within the hour even if it changes again.
+    w = json.loads(p.read_text()); w[lot_id]["market"] = "Another"; p.write_text(json.dumps(w))
+    assert "already called" in client.post("/api/v1/admin/lots/auto-call/check", headers=ADM).json()["data"][0]["status"]
+
+
+def test_other_crops_never_auto_called(client, monkeypatch):
+    monkeypatch.setenv("AUTO_CALL_COMMODITIES", "Tomato")
+    get_settings.cache_clear()
+    assert client.post("/api/v1/admin/lots/auto-call/check", headers=ADM).json()["data"] == []
+
+
+def test_kannada_hindi_fall_back_to_english_without_bedrock(client):
+    lot_id, h = _auth(client)
+    d = client.post(f"/api/v1/mobile/lots/{lot_id}/advisory", json={"stage": "greeting", "language": "kn"}, headers=h).json()["data"]
+    assert d["language"] == "en" and d["script"].startswith("Good morning, Babai")  # never a broken translation
+
+
+def test_cold_storage_suggestion_for_no_cooling(client):
+    from app.services import lot_service, shelf_life
+    monkey_life = {"home_ambient": 1, "zecc": 3, "cold_storage": 21, "cold_temp_c": 2}
+    shelf_life.SHELF_LIFE["onion"] = monkey_life  # TEST VALUE: make Onion perishable for this test
+    try:
+        client.post("/api/v1/admin/cold-storages", json={"name": "Test Cold Store", "state": "Test State", "distance_km": 1,
+                                                         "rent_per_quintal_month": 0, "loss_pct_per_30_days": 0}, headers=ADM)
+        lot = client.post("/api/v1/admin/lots", json={**LOT, "phone": "9000000002", "storage_option": "home_ambient"}, headers=ADM).json()["data"]
+        c = lot_service.compare(lot["id"])
+        s = c["cold_storage_suggestion"]
+        # Only suggested if it leaves more money than the best option without cooling (which stops at 1 day).
+        if s:
+            assert s["gain"] > 0 and s["shelf_life_days_without"] == 1 and s["shelf_life_days_cold"] == 21
+            assert s["net_revenue"] == pytest.approx(s["net_without"] + s["gain"])
+        assert all(o["days"] <= 1 for m in c["mandis"] if m["available"] for o in m["options"])  # shelf life respected
+    finally:
+        shelf_life.SHELF_LIFE.pop("onion", None)
+
+
+def test_farmer_adds_lot_in_app(client):
+    lot_id, h = _auth(client)
+    r = client.get(f"/api/v1/mobile/lots/{lot_id}/farmer", headers=h)
+    assert r.status_code == 200
+    body = r.json()["data"]
+    assert [x["lot_id"] for x in body["lots"]] == [lot_id]
+    crop = body["add_options"]["commodities"][0]
+    assert crop["commodity"] == "Onion"
+    # Mandis already on the farmer's lot keep the admin's distance; nothing is marked estimated here.
+    assert {m["market"]: m["distance_km"] for m in crop["mandis"]} == {"A": 10, "B": 100}
+    assert not any(m["distance_estimated"] for m in crop["mandis"])
+
+    new = client.post(f"/api/v1/mobile/lots/{lot_id}/new-lot", headers=h,
+                      json={"commodity": "Onion", "quantity_quintals": 4, "storage_option": "sell_now"})
+    assert new.status_code == 201, new.text
+    n = new.json()["data"]
+    assert n["quantity_quintals"] == 4 and n["token"] and n["added_by"] == "farmer_app"
+    # The new lot opens with its own token only, and identify now returns both lots.
+    assert client.get(f"/api/v1/mobile/lots/{n['lot_id']}", headers=h).status_code == 401
+    assert client.get(f"/api/v1/mobile/lots/{n['lot_id']}", headers={"X-Farmer-Token": n["token"]}).status_code == 200
+    assert len(_identify(client).json()["data"]) == 2
+    # Unknown crops and storage ids are refused, and a token is required.
+    assert client.post(f"/api/v1/mobile/lots/{lot_id}/new-lot", headers=h,
+                       json={"commodity": "Gold", "quantity_quintals": 1}).status_code == 422
+    assert client.post(f"/api/v1/mobile/lots/{lot_id}/new-lot", headers=h,
+                       json={"commodity": "Onion", "quantity_quintals": 1, "storage_option": "freezer"}).status_code == 422
+    assert client.post(f"/api/v1/mobile/lots/{lot_id}/new-lot",
+                       json={"commodity": "Onion", "quantity_quintals": 1}).status_code == 401
+
+
+def test_cold_storage_register(client):
+    rows = client.get("/api/v1/admin/cold-storages", headers=ADM).json()["data"]
+    assert rows and all(r["name"].startswith("Demo ") for r in rows)  # demo entries are clearly named
+    new = client.post("/api/v1/admin/cold-storages", json={"name": "Real Store", "state": "Test State", "distance_km": 5,
+                                                            "rent_per_quintal_month": 90}, headers=ADM).json()["data"]
+    assert client.delete(f"/api/v1/admin/cold-storages/{new['id']}", headers=ADM).status_code == 200

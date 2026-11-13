@@ -893,3 +893,345 @@ the app are English. Distances remain admin-entered (ADR-026).
 Related modules:
 android/, backend/app/api/mobile.py, backend/app/services/{mobile_service,advisory_script,narration,tts}.py,
 backend/app/services/lot_service.py, backend/app/core/config.py, backend/tests/test_mobile.py, AGENTS.md
+
+---
+
+## ADR-031: Free Edge TTS voices for demos, Azure Speech when a key is set (extends ADR-030)
+
+Date: 2026-11-12
+Status: Accepted
+
+Context:
+No Azure Speech key is available yet, so the Raithanna app had no audio. The owner asked for edge-tts.
+
+Decision:
+- Add `EdgeTtsProvider` (edge-tts 7.x) beside `AzureSpeechProvider`. Both use the same neural voice names
+  (te-IN-MohanNeural, en-IN-PrabhatNeural by default).
+- `TTS_PROVIDER=auto` (default): Azure when `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` are set, otherwise Edge.
+  `azure`, `edge` or `none` force a choice. Tests use `none` and never call a voice service.
+- The provider name is part of the audio cache key, so switching provider regenerates audio.
+- Verified 2026-11-12: a Telugu greeting synthesized via Edge (MP3, 24 kHz, ~17 s, 3.7 s to generate).
+
+Alternatives:
+Wait for an Azure key (no demo audio); on-device Android TTS (ADR-030 keeps speech server-side).
+
+Consequences:
+edge-tts uses Microsoft Edge's unofficial "Read aloud" service: no key, no SLA, licensing unclear for commercial
+use, and it can break without notice; failures fall back to text with retry (ADR-030). Use Azure for real users.
+
+Related modules:
+backend/app/services/tts.py, backend/app/core/config.py, backend/.env.example, backend/requirements.txt
+
+---
+
+## ADR-032: Farmer lots only for crops, districts and mandis the model can forecast (extends ADR-026)
+
+Date: 2026-11-13
+Status: Accepted
+
+Context:
+Admins could register lots for any crop and mandi; many then showed "no figure" (series untrained, several
+varieties at the mandi, or stale). The owner asked to offer only options with a model, for a few crops and districts.
+
+Decision:
+- A series is supported when the current model trained it, it is the only variety/grade of that crop at that
+  mandi, and it has a price within 180 days of the model's data cutoff (computed per model version).
+- `LOT_COMMODITIES` (default Tomato, Green Chilli, Brinjal, Cabbage, Carrot, Maize: the crops with the most
+  supported mandis on 2026-11-13) lists the crops lots may use. Farmer districts offered are those with at least
+  2 supported mandis for the crop; the mandi list is every supported mandi of that crop in the state.
+- `GET /admin/lots/options` feeds the form; `POST /admin/lots` rejects other crops or mandis with 422.
+- The comparison table lists only mandis with figures; older lots name excluded mandis in one line.
+- Viewing prices (Market page, live prices) stays open to every commodity.
+
+Consequences:
+Verified on real data: all 199 offered crop/district mandi entries produced forecasts. Adding crops means
+editing LOT_COMMODITIES; a crop appears only if it has supported mandis. Retraining can change the lists.
+
+Related modules:
+backend/app/services/lot_service.py, backend/app/api/lots.py, backend/app/core/config.py,
+frontend/src/components/admin/FarmerLots.tsx, backend/tests/test_lots.py
+
+---
+
+## ADR-033: Raithanna call alerts from the admin portal, delivered by an always-on app service (extends ADR-030)
+
+Date: 2026-11-13
+Status: Accepted
+
+Context:
+The owner asked for an admin button that makes Raithanna "call" a farmer's app. Options were polling with
+WorkManager (up to 15 min late when closed), Firebase push (needs a Firebase project) or an always-on service.
+The owner chose the always-on service.
+
+Decision:
+- `POST /admin/lots/{id}/alert` (admin password) stores one alert per lot in `data/lots/alerts.json`:
+  pending -> ringing -> answered | declined, or expired after 60 minutes. `GET /admin/lots` includes it.
+- `GET /mobile/lots/{id}/alert` and `POST /mobile/lots/{id}/alert/{alert_id}` (farmer token) let the app read and
+  report status. Stale alert ids are rejected.
+- Android: `RaithannaAlertService`, a foreground service (type specialUse) with a minimal ongoing notification,
+  polls every 10 s while a lot is selected, starts with the app and after reboot, and stops on sign-out.
+  A new alert rings once: a high-priority call notification with a repeating ringtone and a full-screen intent to an
+  incoming-call screen (shown over the lock screen). Answer opens the Raithanna call; decline returns home.
+  `AlertWatcher` (pure, unit-tested) decides ring / stop / ignore.
+- The admin portal shows each lot's alert status and refreshes while it is open.
+
+Alternatives:
+WorkManager polling (late); Firebase Cloud Messaging (instant and battery-friendly, needs a Firebase project).
+
+Consequences:
+Always-on polling costs battery and data and shows a permanent notification; aggressive battery savers (some
+OEMs) may still stop the service, so users may need to exempt the app. Android 14+ may limit full-screen intents
+to apps the user allows; then the call appears as a heads-up notification. Switch to FCM before wide rollout.
+
+Related modules:
+backend/app/services/lot_service.py, backend/app/api/{lots,mobile}.py, backend/app/core/rate_limit.py,
+android/app/src/main/java/in/kisancoldlink/app/notifications/, features/call/IncomingCallScreen.kt,
+frontend/src/components/admin/FarmerLots.tsx
+
+---
+
+## ADR-034: Storage-admin login in the app, critical alert calls, and ESP32 fail-safe (supersedes "pump keeps last state" in ADR-024)
+
+Date: 2026-11-13
+Status: Accepted
+
+Context:
+For the demo the owner wanted the cold-storage admin in the same app, with Raithanna-style calls for critical chamber
+problems in fixed Telugu or English audio, and the ESP32 to keep cooling safely when the backend is unreachable.
+
+Decision:
+- One app, two logins: farmer (ADR-030) or storage admin (the existing ADMIN_PASSWORD, saved on the phone for the
+  demo). The admin chooses Telugu or English for screens and alert audio.
+- Backend alert rules (`device_alerts.py`, `GET /admin/device/alerts`, `POST /admin/device/alerts/{id}/ack`):
+  chamber above the upper limit; pump ON while cooling water ≥ chamber; no reading for 60 s; and a notice when the
+  device reports a fail-safe period. Opened once per problem, cleared when readings return to normal.
+- The app's always-on service (ADR-033) rings the admin like a call, re-rings every 5 minutes until acknowledged,
+  and offers the matching quick action: pump ON for heat/offline, pump OFF for warm cooling water.
+- Alert audio: 8 fixed clips (4 alerts x Telugu/English) generated once with Azure by
+  `scripts/generate_alert_audio.py` and bundled in the app; live numbers are shown on screen, not spoken.
+- ESP32 fail-safe: after 60 s without a successful backend reply, pump 10 min ON / 10 min OFF; never ON while the
+  cooling water is not colder than the chamber; if a sensor fails, keep cycling. When the backend is reachable again it
+  reports the fail-safe duration (`failsafe_s`) and follows the backend. In normal mode warm cooling water only raises
+  an alert; manual control is not overridden.
+
+Consequences:
+The admin password sits on the phone (demo only). The firmware change is not compiled or bench-tested here.
+Alert audio must be regenerated if the wording changes.
+
+Related modules:
+backend/app/services/device_alerts.py, backend/app/api/device.py, backend/scripts/generate_alert_audio.py,
+android/.../features/admin/StorageAdmin.kt, android/.../notifications/, firmware/kisan_cold_link_esp32/
+
+---
+
+## ADR-035: Live sell-now prices, recent-average estimates, and dated price chips (extends ADR-015/030)
+
+Date: 2026-11-13
+Status: Accepted
+
+Context:
+For the demo the owner wanted current prices, no "not enough data" gaps, and less alarming stale-data wording.
+Unlabelled mock forecasts and relabelling stored prices as live were declined (fabricated/misleading figures).
+
+Decision:
+- Lot comparisons re-price "sell now" with today's data.gov.in price for the exact mandi/crop when published,
+  marked live; the live lookup waits at most 6 s and otherwise uses the dated stored price.
+- Where no trained forecast exists (series not in the model, or a horizon without a model), store-later figures
+  use the mandi's last-7-observation average, marked "estimate from recent prices" in API, app, portal and speech.
+- The app shows a short "Price on <date>" chip instead of "stored, not today's live price"; Raithanna says the date.
+- Data refreshed 2026-11-13: Kaggle mirror re-imported, official history 2026-04-21..2026-11-13 fetched for TG/AP/KA,
+  table rebuilt (1,495,342 rows to 2026-11-13). No retraining; forecasts start from the newest prices.
+
+Consequences:
+Estimates carry no tested accuracy; they are labelled. Mandis that publish later in the day turn live automatically.
+
+Related modules:
+backend/app/services/lot_service.py, backend/app/services/mobile_service.py, backend/app/services/advisory_script.py,
+android/.../features/home/HomeScreen.kt, android/.../features/storage/StorageComparison.kt
+
+---
+
+## ADR-036: PCM heat leak computed at the PCM melting point (supersedes the T_chamber term in ADR-025)
+
+Date: 2026-11-13
+Status: Accepted
+
+Context:
+ADR-025 used the live chamber (DHT11) temperature in Q = UA · (T_outside − T_chamber). A warm, failing chamber
+(23 °C) shrank the temperature difference and showed ~40 h of backup — the opposite of reality.
+
+Decision:
+Q = UA · (T_outside − T_melt): the PCM's job is to hold the chamber at its melting point, so the design heat leak
+uses that temperature. Recharge and state-of-charge tracking are unchanged. The demo prototype's sample settings
+use 22 mm thermocol (k 0.036), 0.24 m², 1 kg ice, 30 °C outside: 11.8 W leak, about 7.9 h full backup.
+
+Consequences:
+The estimate no longer moves with the chamber reading; it is a steady design figure, still labelled an estimate.
+
+Related modules:
+backend/app/services/device_service.py, backend/tests/test_device.py
+
+---
+
+## ADR-037: Next-7-days daily forecast replaces the 7/14/30-day horizons in lots, the app and the website (extends ADR-023/035)
+
+Date: 2026-11-13
+Status: Accepted
+
+Context:
+The owner asked for realistic forecasts for each of the next 7 days instead of 7/14/30-day points, and no constant
+figures (the ADR-035 recent-average estimate was flat).
+
+Decision:
+- `predictor.daily_forecast`: the trained one-step model predicts the next day's price, the prediction is appended and
+  the model is run again, for 7 days from today (series that last reported within 14 days are rolled forward to today
+  first; older series forecast from their last price and say so). The approximate range widens with sqrt(step) from the
+  test-calibrated one-step interval.
+- Series not in training run through the same model (unseen categories encode as -1) and are labelled estimates.
+  At least 31 usable prices are required; otherwise the mandi is reported as unavailable. Without a chosen variety the
+  most recent series with enough history is used and named.
+- `POST /decision/forecast-daily`; lot comparisons offer sell now plus store-and-sell on days 1..7 (within shelf life);
+  Raithanna summarises the week (low/high day and best selling day) instead of reading each day.
+- The website panel shows a 7-day chart and one card per day; the app shows a "Next 7 days" card.
+
+Consequences:
+Only the first day matches what the one-step model was tested on; later days compound its error (stated in the UI).
+The 7/14/30 horizon models remain in the artifact but are no longer shown.
+
+Related modules:
+backend/app/ml/predictor.py, backend/app/services/lot_service.py, backend/app/services/advisory_script.py,
+backend/app/api/decision.py, frontend/src/components/market/ForecastPanel.tsx, android/.../features/storage/StorageComparison.kt
+
+---
+
+## ADR-038: Three-level progressive report with button navigation and pre-generated audio (extends ADR-030)
+
+Date: 2026-11-13
+Status: Accepted
+
+Context:
+The full Raithanna report read every mandi in one long message, and the first report took ~20 s (forecasts, Bedrock,
+TTS). The owner asked for a short summary first with details on request (their spec assumed speech input; this app
+has no microphone, ADR-030, so the levels use the existing on-screen number buttons).
+
+Decision:
+- Level 1 (`stage=summary`): price range across the lot's mandis, the best-price mandi, where most money is left
+  after transport, then a spoken menu (1 = that mandi, 2 = all markets, 3 = finish).
+- Level 2 (`stage=market`): one mandi's min/max/modal per quintal with date, distance, transport, net, and the week's
+  forecast peak. Level 3 (`stage=markets&offset=`): 3 mandis per chunk, "shall I tell you X and Y?", continuing from
+  the offset; mandis without data are named at the end, never dropped. Replay repeats the last level.
+- Level scripts are deterministic templates from backend figures (no Bedrock), so they are fast and number-safe.
+- Caching: comparisons cached 30 min and invalidated when the price table or model changes; the lot view (price-table
+  scan) cached with it; audio cached by script hash. Opening a lot in the app pre-generates greeting, all levels and
+  goodbye in Telugu and English in the background, so button presses return in milliseconds.
+
+Consequences:
+The first lot open after a restart still takes ~10 s (forecasts); later presses are instant. The long Bedrock-worded
+report (`stage=report`) remains available but the app uses the levels.
+
+Related modules:
+backend/app/services/advisory_script.py, backend/app/services/mobile_service.py, backend/app/api/mobile.py,
+android/.../features/call/{CallViewModel,CallScreen,CallStateMachine}.kt
+
+---
+
+## ADR-039: Demo fail-safe timing and limit-aware pumping (supersedes the 10 min / 10 min cycle in ADR-034)
+
+Date: 2026-11-13
+Status: Accepted
+
+Decision:
+In fail-safe the ESP32 cycles 10 s ON / 30 s OFF (demo timing, constants in the sketch), pumps only while the chamber
+is above FAILSAFE_UPPER_C (a device-side copy of the portal's upper limit, 25 °C), never while the cooling water is not
+colder than the chamber, and checks every 0.5 s. Entry after 60 s without a backend reply is unchanged, as are the
+backend's "device offline" (60 s) and "ran on its own" alerts to the storage-admin app.
+
+Consequences:
+FAILSAFE_UPPER_C must be kept equal to the portal limit by hand. Restore longer cycles for real use.
+
+Related modules:
+firmware/kisan_cold_link_esp32/kisan_cold_link_esp32.ino
+
+---
+
+## ADR-040: Kannada and Hindi, and automatic Raithanna calls for four crops (extends ADR-030/033/038)
+
+Date: 2026-11-13
+Status: Accepted
+
+Decision:
+- Languages: the app adds Kannada (kn) and Hindi (hi) with a four-way picker. UI strings are machine-translated by
+  `scripts/translate_android_strings.py` (Bedrock, placeholders checked). Raithanna's spoken text for kn/hi is built in
+  English from the backend figures and translated by Bedrock; the translation is rejected (English kept) if any number
+  changes, and cached by text hash. Voices: Azure kn-IN-GaganNeural and hi-IN-MadhurNeural. The storage-admin alert
+  clips in kn/hi were written by hand (safety instructions) and generated once with Azure.
+- Automatic calls: every AUTO_CALL_CHECK_MINUTES (default 10) the backend recomputes lots whose crop is in
+  AUTO_CALL_COMMODITIES (default Tomato, Green Chilli, Brinjal, Maize: the most price-volatile lot crops plus one grain).
+  When the best mandi or best selling day changes, or the money left moves by AUTO_CALL_CHANGE_PCT (5%) or more, it
+  places a Raithanna call (ADR-033 alert, source "auto"); the first check only records a baseline; at most one automatic
+  call per lot per hour. Raithanna says what changed before the Level 1 summary. `POST /admin/lots/auto-call/check`
+  and a portal button run the check on demand.
+- Today's live prices are kept for the rest of the day when a later lookup is slow, so a timeout can no longer look
+  like a price change (it caused one false automatic call while testing, which was cleared).
+
+Consequences:
+Machine-translated UI text should be reviewed by native speakers before real use. Automatic calls depend on the
+backend running; the always-on app service delivers them.
+
+Related modules:
+backend/app/services/{lot_service,mobile_service,narration,tts}.py, backend/app/api/{lots,mobile}.py, backend/app/main.py,
+backend/scripts/{translate_android_strings,generate_alert_audio}.py, android/app/src/main/res/values-{kn,hi}/,
+frontend/src/components/admin/FarmerLots.tsx
+
+---
+
+## ADR-041: Crop shelf life and nearby cold-storage suggestion for lots kept without cooling (extends ADR-023/026)
+
+Date: 2026-11-13
+Status: Accepted
+
+Decision:
+- `services/shelf_life.py`: typical days at room temperature, in a Zero Energy Cool Chamber and in cold storage for the
+  lot crops (USDA Agriculture Handbook 66 for cold storage; ICAR/NHB and ICAR ZECC studies otherwise), labelled
+  approximate. Lot comparisons never offer a selling day past the shelf life of the chosen storage.
+- Cold-storage register (`data/lots/cold_storages.json`, `/admin/cold-storages`): name, state, district, distance, rent,
+  loss. Seeded with three sample entries named "Demo Cold Storage, …" and flagged `demo: true` for the demo.
+- For a perishable lot with no cooling (`sell_now` / `home_ambient`), `cold_storage_suggestion` costs transport to the
+  storage + rent + loss, then the best forecast day within the cold shelf life. Shown only when it leaves more money
+  than the best no-cooling option. Raithanna says it in the Level 1 summary; the app shows a card, with a "Demo" chip
+  for sample storages.
+
+Consequences:
+Demo storages are not real businesses; replace them with real entries before real use.
+
+Related modules:
+backend/app/services/shelf_life.py, backend/app/services/lot_service.py, backend/app/api/lots.py,
+backend/app/services/advisory_script.py, android/.../features/lot/LotSwitcher.kt
+
+---
+
+## ADR-042: Farmers add more lots in the Raithanna app (partly supersedes "farmers never create lots" in ADR-030)
+
+Date: 2026-11-13
+Status: Accepted
+
+Context:
+The owner asked that a farmer can add more lots in the app and switch between crops with a drop-down.
+
+Decision:
+- A farmer signed in with an admin-created lot (ADR-030 token) can call `GET /mobile/lots/{id}/farmer` (all their lots
+  with tokens, and crops they may add) and `POST /mobile/lots/{id}/new-lot` (crop, quantity, storage: sell now, home,
+  ZECC or cold storage). Name, phone, village, state, district, fare and fee are copied from the signed-in lot.
+- Crops are limited to ADR-032's forecastable list; mandis are up to 5 supported mandis in the farmer's state. A mandi
+  already on the farmer's lots keeps its admin-entered distance; others get an estimated distance (median of the farmer's
+  known distances, +15 km outside their district), stored as `distance_estimated` and stated in the assumptions and app.
+- New lots carry `added_by: farmer_app`. Farmers still cannot edit or delete lots. Home has a lot drop-down with
+  "Add another lot"; screens reload when the selected lot changes.
+
+Consequences:
+Estimated distances can be far off (no mandi coordinates); the admin can correct them. Anyone holding a farmer's token
+can add lots for that farmer (same trust level as ADR-030).
+
+Related modules:
+backend/app/services/mobile_service.py, backend/app/api/mobile.py, backend/app/services/lot_service.py,
+backend/tests/test_mobile.py, android/.../features/lot/LotSwitcher.kt, android/.../features/home/HomeScreen.kt
