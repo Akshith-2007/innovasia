@@ -76,22 +76,20 @@ describe("ForecastPanel", () => {
     expect(document.body.textContent).not.toMatch(/₹\d/);
   });
 
-  it("shows only multi-day forecasts with ranges and test error", async () => {
-    // TEST VALUES: shape of /decision/forecast-horizons
+  it("shows a forecast for each of the next 7 days", async () => {
+    // TEST VALUES: shape of /decision/forecast-daily
+    const today = new Date();
+    const iso = (k: number) => new Date(today.getTime() + k * 86_400_000).toISOString().slice(0, 10);
     stubFetch((path) =>
-      path.startsWith("/decision/forecast-horizons")
+      path.startsWith("/decision/forecast-daily")
         ? {
             body: {
               data: {
-                latest_observation: { date: new Date().toISOString().slice(0, 10), modal_price: 1000 },
-                model_version: "v",
-                data_cutoff: "2026-01-01",
-                horizons: [
-                  { horizon_days: 7, available: true, target_date_window: ["2026-01-08", "2026-01-11"], modal_price: 1100, beats_naive_on_test: true,
-                    interval: { level: 0.8, lower: 900, upper: 1300, test_coverage: 0.8 }, test_metrics_overall: { mae: 1, mape: 14.3, directional_accuracy: 0.6 }, test_metrics_series: null },
-                  { horizon_days: 30, available: true, target_date_window: ["2026-01-31", "2026-02-03"], modal_price: 950, beats_naive_on_test: false,
-                    interval: null, test_metrics_overall: { mae: 1, mape: 20.8, directional_accuracy: 0.6 }, test_metrics_series: null },
-                ],
+                series: { variety: "Local", grade: "FAQ" },
+                latest_observation: { date: iso(0), modal_price: 1000 },
+                days: [1, 2, 3, 4, 5, 6, 7].map((k) => ({ day: k, date: iso(k), modal_price: 1000 + k * 10 })),
+                starts: "today", trained: true, estimate: false, model_version: "v", data_cutoff: "2026-01-01",
+                one_step_test_metrics: { mae: 1, mape: 9.3 }, interval_level: 0.8,
               },
               meta: {},
             },
@@ -100,12 +98,12 @@ describe("ForecastPanel", () => {
     );
     renderWithProviders(<ForecastPanel selection={SEL} />);
     const result = await screen.findByTestId("forecast-result");
-    expect(result).toHaveTextContent("In 7 days");
-    expect(result).toHaveTextContent("₹1,100");
-    expect(result).toHaveTextContent("▲ 10% vs latest");
-    expect(result).toHaveTextContent("Likely ₹900 – ₹1,300");
-    expect(result).toHaveTextContent("weak forecast"); // 30-day horizon did not beat the baseline
-    expect(result).not.toHaveTextContent("next reported observation");
+    expect(result).toHaveTextContent("Next 7 days");
+    expect(result).toHaveTextContent("₹1,010");
+    expect(result).toHaveTextContent("₹1,070");
+    expect(result).toHaveTextContent("model forecast");
+    expect(result).toHaveTextContent("Typical next-day error in testing: 9.3%");
+    expect(result.querySelectorAll("li")).toHaveLength(7);
   });
 });
 

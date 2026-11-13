@@ -1,13 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, LocateFixed, Plus, Trash2, Trophy, X } from "lucide-react";
+import { AlertTriangle, LocateFixed, PhoneCall, Plus, Trash2, Trophy, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { EmptyState, ErrorState, LoadingBlock, SourceNote } from "@/components/layout/States";
-import { Badge } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/field";
-import { useStates } from "@/hooks/useMarketData";
-import type { CommodityRow, MarketRow } from "@/types/api";
 import { cn, formatDate, formatPrice } from "@/lib/utils";
 import { api } from "@/services/api";
 
@@ -25,6 +22,16 @@ type Lot = {
   quantity_quintals: number;
   transport_rate_per_quintal_km: number;
   mandis: Mandi[];
+  alert?: Alert | null;
+};
+type Alert = { id: string; status: "pending" | "ringing" | "answered" | "declined" | "expired"; created_at: string; updated_at: string };
+
+const ALERT_TEXT: Record<Alert["status"], string> = {
+  pending: "Alert sent, waiting for the phone",
+  ringing: "Ringing on the farmer's phone",
+  answered: "Farmer answered Raithanna",
+  declined: "Farmer declined the call",
+  expired: "No answer within 60 min",
 };
 type Option = { label: string; days: number; price_per_quintal: number; transport_cost: number; storage_cost: number; market_fee: number; net_revenue: number; profit: number | null };
 type MandiResult = Mandi & {
@@ -49,7 +56,21 @@ export function FarmerLots({ password }: { password: string }) {
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
-  const lots = useQuery({ queryKey: ["admin-lots"], queryFn: () => api.get<Lot[]>("/admin/lots", undefined, headers), retry: false });
+  const lots = useQuery({
+    queryKey: ["admin-lots"],
+    queryFn: () => api.get<Lot[]>("/admin/lots", undefined, headers),
+    retry: false,
+    // While an alert is open, refresh so the admin sees ringing / answered.
+    refetchInterval: (q) => (q.state.data?.data.some((l) => l.alert && ["pending", "ringing"].includes(l.alert.status)) ? 4000 : false),
+  });
+  const alert = useMutation({
+    mutationFn: (id: string) => api.post<Alert>(`/admin/lots/${id}/alert`, {}, headers),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-lots"] }),
+  });
+  const autoCheck = useMutation({
+    mutationFn: () => api.post<{ farmer: string; commodity?: string; status: string }[]>("/admin/lots/auto-call/check", {}, headers),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-lots"] }),
+  });
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`/admin/lots/${id}`, headers),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-lots"] }),
@@ -62,10 +83,26 @@ export function FarmerLots({ password }: { password: string }) {
           <h2 className="text-2xl font-medium">Farmer lots</h2>
           <p className="mt-1 text-sm text-muted">Record a lot and its nearby mandis; see which mandi and selling time pays the most after transport.</p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" className="text-forest" disabled={autoCheck.isPending} onClick={() => autoCheck.mutate()}
+          title="Raithanna calls Tomato, Green Chilli, Brinjal and Maize farmers by himself when their best mandi, selling day or money left changes. Also runs every few minutes.">
+          <PhoneCall /> {autoCheck.isPending ? "Checking…" : "Check price changes now"}
+        </Button>
         <Button size="sm" variant={adding ? "ghost" : "primary"} onClick={() => setAdding((a) => !a)}>
           {adding ? <X /> : <Plus />} {adding ? "Cancel" : "Add lot"}
         </Button>
+        </div>
       </div>
+      {autoCheck.data ? (
+        <ul className="mb-4 space-y-1 rounded-xl bg-paper p-3 text-xs" role="status">
+          {autoCheck.data.data.length === 0 ? <li>No lots for the automatic-call crops (Tomato, Green Chilli, Brinjal, Maize).</li> : null}
+          {autoCheck.data.data.map((r, i) => (
+            <li key={i}>
+              {r.farmer} ({r.commodity}): {r.status}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {adding ? (
         <LotForm
           headers={headers}
@@ -97,7 +134,15 @@ export function FarmerLots({ password }: { password: string }) {
                     {l.transport_rate_per_quintal_km}/q/km · added {formatDate(l.created_at)}
                   </p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {l.alert ? (
+                    <span className={cn("text-xs", l.alert.status === "answered" ? "text-forest" : "text-muted")} role="status">
+                      {ALERT_TEXT[l.alert.status]} · {new Date(l.alert.updated_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  ) : null}
+                  <Button size="sm" variant="outline" className="text-forest" disabled={alert.isPending} onClick={() => alert.mutate(l.id)}>
+                    <PhoneCall /> Send Raithanna alert
+                  </Button>
                   <Button size="sm" variant={open === l.id ? "primary" : "outline"} onClick={() => setOpen(open === l.id ? null : l.id)} aria-expanded={open === l.id}>
                     {open === l.id ? "Hide" : "Best mandi"}
                   </Button>
@@ -169,8 +214,9 @@ function CompareView({ id, headers }: { id: string; headers: Record<string, stri
             </tr>
           </thead>
           <tbody>
-            {c.mandis.map((m) =>
-              m.available ? (
+            {c.mandis
+              .filter((m) => m.available)
+              .flatMap((m) =>
                 m.options!.map((o, i) => {
                   const top = rec?.market === m.market && rec.option.days === o.days;
                   return (
@@ -185,21 +231,16 @@ function CompareView({ id, headers }: { id: string; headers: Record<string, stri
                       </td>
                     </tr>
                   );
-                })
-              ) : (
-                <tr key={m.market} className="border-t border-line">
-                  <td className="py-2 pr-3">
-                    {m.market} ({m.distance_km} km)
-                  </td>
-                  <td colSpan={5} className="py-2 text-muted">
-                    <Badge tone="warn">No figure</Badge> {m.error?.message}
-                  </td>
-                </tr>
-              ),
-            )}
+                }),
+              )}
           </tbody>
         </table>
       </div>
+      {c.mandis.some((m) => !m.available) ? (
+        <p className="text-xs text-muted">
+          Not compared (no price forecast): {c.mandis.filter((m) => !m.available).map((m) => m.market).join(", ")}.
+        </p>
+      ) : null}
       <ul className="list-disc space-y-1 pl-5 text-xs text-muted">
         {c.assumptions.map((a) => (
           <li key={a}>{a}</li>
@@ -219,22 +260,19 @@ function Money({ value, gain }: { value: number; gain?: string }) {
   return <span>{gain && value > 0 ? `${gain} ${formatPrice(value)}` : formatPrice(value)}</span>;
 }
 
+type LotOptions = {
+  commodities: { commodity: string; districts: { state: string; district: string; mandis_in_district: number; mandis: { market: string; district: string; last_observation: string }[] }[] }[];
+};
+
 function LotForm({ headers, onSaved }: { headers: Record<string, string>; onSaved: (l: Lot) => void }) {
-  const states = useStates();
-  const [f, setF] = useState({ farmer_name: "", phone: "", village: "", state: "", latitude: "", longitude: "", commodity: "", quantity: "", total_cost: "", rate: "", fee: "", storage: "sell_now", storage_cost: "", loss: "" });
+  const [f, setF] = useState({ farmer_name: "", phone: "", village: "", state: "", district: "", latitude: "", longitude: "", commodity: "", quantity: "", total_cost: "", rate: "", fee: "", storage: "sell_now", storage_cost: "", loss: "" });
   const [mandis, setMandis] = useState<{ market: string; district: string; km: string }[]>([]);
   const [geoMsg, setGeoMsg] = useState("");
   const set = (k: keyof typeof f) => (v: string) => setF((o) => ({ ...o, [k]: v }));
-  const commodities = useQuery({
-    queryKey: ["lot-commodities", f.state],
-    queryFn: () => api.get<CommodityRow[]>("/commodities", { state: f.state }),
-    enabled: !!f.state,
-  });
-  const markets = useQuery({
-    queryKey: ["lot-markets", f.state, f.commodity],
-    queryFn: () => api.get<MarketRow[]>("/markets/list", { state: f.state, commodity: f.commodity }),
-    enabled: !!f.state && !!f.commodity,
-  });
+  // Only crops, districts and mandis the trained model can forecast (ADR-032).
+  const options = useQuery({ queryKey: ["lot-options"], queryFn: () => api.get<LotOptions>("/admin/lots/options", undefined, headers), retry: false });
+  const crop = options.data?.data.commodities.find((c) => c.commodity === f.commodity);
+  const place = crop?.districts.find((d) => `${d.state}|${d.district}` === `${f.state}|${f.district}`);
   const storageOpts = useQuery({
     queryKey: ["lot-storage", f.commodity],
     queryFn: () => api.get<{ options: { id: string; name: string; suited: boolean; default_cost_per_quintal_per_month: number | null; default_loss_pct_per_30_days: number | null }[] }>("/decision/storage-options", { commodity: f.commodity }),
@@ -264,6 +302,7 @@ function LotForm({ headers, onSaved }: { headers: Record<string, string>; onSave
       phone: f.phone.trim(),
       village: f.village || null,
       state: f.state,
+      district: f.district || null,
       latitude: num(f.latitude),
       longitude: num(f.longitude),
       commodity: f.commodity,
@@ -278,7 +317,7 @@ function LotForm({ headers, onSaved }: { headers: Record<string, string>; onSave
     });
   };
   const chosen = new Set(mandis.map((m) => m.market));
-  const ready = f.farmer_name && f.phone.trim() && f.state && f.commodity && f.quantity && f.rate !== "" && mandis.length && mandis.every((m) => m.km !== "");
+  const ready = f.farmer_name && f.phone.trim() && f.state && f.district && f.commodity && f.quantity && f.rate !== "" && mandis.length && mandis.every((m) => m.km !== "");
 
   return (
     <form onSubmit={submit} className="mb-6 space-y-5 rounded-xl bg-paper p-5">
@@ -300,25 +339,27 @@ function LotForm({ headers, onSaved }: { headers: Record<string, string>; onSave
       <fieldset className="grid gap-3 sm:grid-cols-3">
         <legend className="mb-2 text-sm font-semibold text-charcoal">Produce and costs</legend>
         <SelectField
-          label="State"
-          value={f.state}
-          onChange={(v) => {
-            setF((o) => ({ ...o, state: v, commodity: "", storage: "sell_now" }));
-            setMandis([]);
-          }}
-          options={(states.data?.data ?? []).map((s) => ({ value: s, label: s }))}
-          placeholder={states.isError ? "No market data loaded" : "Choose state"}
-        />
-        <SelectField
           label="Commodity"
           value={f.commodity}
           onChange={(v) => {
-            setF((o) => ({ ...o, commodity: v, storage: "sell_now" }));
+            setF((o) => ({ ...o, commodity: v, state: "", district: "", storage: "sell_now" }));
             setMandis([]);
           }}
-          options={(commodities.data?.data ?? []).map((c) => ({ value: c.commodity, label: c.commodity }))}
-          placeholder="Choose commodity"
-          disabled={!f.state}
+          options={(options.data?.data.commodities ?? []).map((c) => ({ value: c.commodity, label: c.commodity }))}
+          placeholder={options.isError ? "Options unavailable" : "Choose commodity"}
+          hint="Only crops with trained price forecasts can be registered. Prices for every crop stay on the Market page."
+        />
+        <SelectField
+          label="Farmer's district"
+          value={f.state && f.district ? `${f.state}|${f.district}` : ""}
+          onChange={(v) => {
+            const [state, district] = v.split("|");
+            setF((o) => ({ ...o, state: state ?? "", district: district ?? "" }));
+            setMandis([]);
+          }}
+          options={(crop?.districts ?? []).map((d) => ({ value: `${d.state}|${d.district}`, label: `${d.district}, ${d.state} (${d.mandis_in_district} mandis)` }))}
+          placeholder={f.commodity ? "Choose district" : "Choose commodity first"}
+          disabled={!crop}
         />
         <Text label="Quantity (quintals)" value={f.quantity} onChange={set("quantity")} type="number" required />
         <Text label="Total production cost ₹ (optional)" value={f.total_cost} onChange={set("total_cost")} type="number" />
@@ -356,15 +397,15 @@ function LotForm({ headers, onSaved }: { headers: Record<string, string>; onSave
       <fieldset className="space-y-3">
         <legend className="mb-2 text-sm font-semibold text-charcoal">Nearby mandis and road distance</legend>
         <SelectField
-          label="Add a mandi that trades this commodity"
+          label="Add a mandi with a price forecast"
           value=""
           onChange={(v) => {
-            const m = markets.data?.data.find((x) => x.market === v);
+            const m = place?.mandis.find((x) => x.market === v);
             if (m) setMandis((o) => [...o, { market: m.market, district: m.district, km: "" }]);
           }}
-          options={(markets.data?.data ?? []).filter((m) => !chosen.has(m.market)).map((m) => ({ value: m.market, label: `${m.market} — ${m.district}` }))}
-          placeholder={f.commodity ? "Choose mandi" : "Choose state and commodity first"}
-          disabled={!f.commodity}
+          options={(place?.mandis ?? []).filter((m) => !chosen.has(m.market)).map((m) => ({ value: m.market, label: `${m.market} — ${m.district}${m.district === f.district ? " (same district)" : ""}` }))}
+          placeholder={place ? "Choose mandi" : "Choose commodity and district first"}
+          disabled={!place}
           hint="Enter road distance from the lot (e.g. from Google Maps directions). Distances are not guessed."
         />
         {mandis.map((m, i) => (

@@ -21,7 +21,16 @@ data class EnvelopeDto<T>(val data: T, val meta: Map<String, kotlinx.serializati
 data class IdentifyRequestDto(val name: String, val phone: String)
 
 @Serializable
-data class AdvisoryRequestDto(val stage: String, val language: String, val audio: Boolean = true)
+data class AdvisoryRequestDto(val stage: String, val language: String, val audio: Boolean = true,
+                              val market: String? = null, val offset: Int = 0)
+
+@Serializable
+data class SegmentDto(
+    val level: Int = 1,
+    @SerialName("focus_market") val focusMarket: String? = null,
+    @SerialName("next_offset") val nextOffset: Int? = null,
+    @SerialName("market_count") val marketCount: Int = 0,
+)
 
 @Serializable
 data class LotSummaryDto(
@@ -74,9 +83,11 @@ data class OptionDto(
     val profit: Double? = null,
     @SerialName("vs_sell_now") val vsSellNow: Double? = null,
     @SerialName("forecast_test_mape") val forecastTestMape: Double? = null,
+    val estimate: Boolean = false,
+    val live: Boolean = false,
 ) {
     fun toDomain() = SaleOption(days, pricePerQuintal, sellableQuintals, transportCost, marketFee, storageCost,
-        netRevenue, profit, vsSellNow, forecastTestMape)
+        netRevenue, profit, vsSellNow, forecastTestMape, estimate, live)
 }
 
 @Serializable
@@ -84,6 +95,9 @@ data class HorizonDto(val days: Int, val reason: String = "")
 
 @Serializable
 data class StorageOptionDto(val id: String? = null, val name: String? = null)
+
+@Serializable
+data class ForecastDayDto(val day: Int, val date: String, @SerialName("modal_price") val modalPrice: Double)
 
 @Serializable
 data class MandiDto(
@@ -98,11 +112,14 @@ data class MandiDto(
     val best: OptionDto? = null,
     @SerialName("unavailable_horizons") val unavailableHorizons: List<HorizonDto> = emptyList(),
     @SerialName("storage_option") val storageOption: StorageOptionDto? = null,
+    @SerialName("forecast_days") val forecastDays: List<ForecastDayDto> = emptyList(),
+    @SerialName("estimate_only") val estimateOnly: Boolean = false,
 ) {
     fun toDomain() = MandiResult(
         market, district, distanceKm, transportPerQuintal, available, error?.message,
         latestObservation?.date, latestObservation?.modalPrice, options.map { it.toDomain() }, best?.toDomain(),
         unavailableHorizons.map { HorizonUnavailable(it.days, it.reason) }, storageOption?.name,
+        forecastDays.map { `in`.kisancoldlink.app.domain.model.ForecastDay(it.day, it.date, it.modalPrice) }, estimateOnly,
     )
 }
 
@@ -119,6 +136,7 @@ data class ComparisonDto(
     val mandis: List<MandiDto>,
     val recommendation: RecommendationDto? = null,
     val assumptions: List<String> = emptyList(),
+    @SerialName("cold_storage_suggestion") val coldStorageSuggestion: ColdStorageSuggestionDto? = null,
 )
 
 @Serializable
@@ -152,6 +170,7 @@ data class LotViewDto(
         },
         sourceThirdParty = source?.thirdParty == true || market.values.any { it.sourceKind == "third_party_mirror" },
         assumptions = comparison.assumptions,
+        coldStorage = comparison.coldStorageSuggestion?.toDomain(),
     )
 }
 
@@ -167,6 +186,7 @@ data class AdvisoryDto(
     val narration: String = "template",
     val audio: AudioDto? = null,
     @SerialName("tts_error") val ttsError: ErrorDto? = null,
+    val segment: SegmentDto? = null,
 )
 
 @Serializable
@@ -184,4 +204,139 @@ data class LiveMarketDto(val records: List<PriceRecordDto> = emptyList(), val so
     fun toDomain(): LivePrice? = records.maxByOrNull { it.arrivalDate ?: "" }?.let {
         LivePrice(it.market, it.arrivalDate ?: "", it.minPrice, it.maxPrice, it.modalPrice, source?.live == true)
     }
+}
+
+@Serializable
+data class AlertDto(val id: String, val status: String, @SerialName("created_at") val createdAt: String = "")
+
+@Serializable
+data class AlertEnvelopeDto(val alert: AlertDto? = null)
+
+@Serializable
+data class AlertUpdateDto(val status: String)
+
+@Serializable
+data class DeviceReadingDto(
+    @SerialName("chamber_temp_c") val chamber: Double? = null,
+    @SerialName("humidity_pct") val humidity: Double? = null,
+    @SerialName("coil_temp_c") val coil: Double? = null,
+    @SerialName("pump_on") val pumpOn: Boolean? = null,
+)
+
+@Serializable
+data class AutoDto(@SerialName("upper_c") val upper: Double? = null, @SerialName("lower_c") val lower: Double? = null)
+
+@Serializable
+data class PcmEstimateDto(
+    val configured: Boolean = false,
+    @SerialName("remaining_hours") val remainingHours: Double? = null,
+    @SerialName("state_of_charge") val soc: Double? = null,
+)
+
+@Serializable
+data class DeviceStatusDto(
+    val mode: String = "manual",
+    @SerialName("pump_on") val pumpOn: Boolean = false,
+    val online: Boolean = false,
+    @SerialName("seconds_since_seen") val secondsSinceSeen: Double? = null,
+    @SerialName("last_reading") val lastReading: DeviceReadingDto? = null,
+    val auto: AutoDto = AutoDto(),
+    @SerialName("pcm_estimate") val pcm: PcmEstimateDto? = null,
+) {
+    fun toDomain() = `in`.kisancoldlink.app.domain.model.StorageStatus(
+        online, secondsSinceSeen, lastReading?.chamber, lastReading?.humidity, lastReading?.coil, lastReading?.pumpOn,
+        pumpOn, mode, auto.upper, auto.lower, pcm?.remainingHours?.takeIf { pcm.configured },
+        pcm?.soc?.takeIf { pcm.configured }?.let { (it * 100).toInt() },
+    )
+}
+
+@Serializable
+data class DeviceAlertValuesDto(
+    @SerialName("chamber_temp_c") val chamber: Double? = null,
+    @SerialName("coil_temp_c") val coil: Double? = null,
+    @SerialName("upper_c") val upper: Double? = null,
+    @SerialName("failsafe_seconds") val failsafeSeconds: Int? = null,
+)
+
+@Serializable
+data class DeviceAlertDto(
+    val id: String,
+    val kind: String,
+    val status: String,
+    @SerialName("created_at") val createdAt: String,
+    val values: DeviceAlertValuesDto = DeviceAlertValuesDto(),
+) {
+    fun toDomain() = `in`.kisancoldlink.app.domain.model.StorageAlertKind.fromCode(kind)?.let {
+        `in`.kisancoldlink.app.domain.model.StorageAlert(id, it, status == "open", createdAt, values.chamber, values.coil,
+            values.upper, values.failsafeSeconds)
+    }
+}
+
+@Serializable
+data class DeviceAlertsDto(val active: List<DeviceAlertDto> = emptyList())
+
+@Serializable
+data class PumpControlDto(@SerialName("pump_on") val pumpOn: Boolean)
+
+// --- Farmer-added lots and cold-storage suggestion (ADR-042 / ADR-041) ---
+
+@Serializable
+data class NewMandiDto(
+    val market: String,
+    val district: String? = null,
+    @SerialName("distance_km") val distanceKm: Double,
+    @SerialName("distance_estimated") val distanceEstimated: Boolean = false,
+)
+
+@Serializable
+data class CropOptionDto(
+    val commodity: String,
+    @SerialName("crop_te") val cropTe: String,
+    @SerialName("crop_en") val cropEn: String,
+    val mandis: List<NewMandiDto> = emptyList(),
+)
+
+@Serializable
+data class AddOptionsDto(
+    val commodities: List<CropOptionDto> = emptyList(),
+    @SerialName("storage_options") val storageOptions: List<String> = emptyList(),
+)
+
+@Serializable
+data class FarmerDto(val lots: List<LotSummaryDto> = emptyList(), @SerialName("add_options") val addOptions: AddOptionsDto = AddOptionsDto())
+
+@Serializable
+data class NewLotRequestDto(
+    val commodity: String,
+    @SerialName("quantity_quintals") val quantityQuintals: Double,
+    @SerialName("storage_option") val storageOption: String,
+)
+
+@Serializable
+data class ColdStoreDto(
+    val name: String,
+    val district: String? = null,
+    @SerialName("distance_km") val distanceKm: Double,
+    @SerialName("rent_per_quintal_month") val rentPerQuintalMonth: Double,
+    val demo: Boolean = false,
+)
+
+@Serializable
+data class ColdStorageSuggestionDto(
+    @SerialName("cold_storage") val coldStorage: ColdStoreDto,
+    val market: String,
+    val days: Int,
+    @SerialName("transport_to_storage") val transportToStorage: Double,
+    @SerialName("storage_cost") val storageCost: Double = 0.0,
+    @SerialName("net_revenue") val netRevenue: Double,
+    @SerialName("net_without") val netWithout: Double,
+    val gain: Double,
+    @SerialName("shelf_life_days_without") val shelfWithout: Int,
+    @SerialName("shelf_life_days_cold") val shelfCold: Int,
+    val estimate: Boolean = false,
+) {
+    fun toDomain() = `in`.kisancoldlink.app.domain.model.ColdStorageSuggestion(
+        coldStorage.name, coldStorage.distanceKm, coldStorage.demo, market, days, transportToStorage, storageCost,
+        netRevenue, netWithout, gain, shelfWithout, shelfCold, estimate,
+    )
 }

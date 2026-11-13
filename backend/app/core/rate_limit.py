@@ -7,6 +7,7 @@ process; that is sufficient for a single-instance deployment (see ADR-021).
 from __future__ import annotations
 
 import time
+import weakref
 from collections import deque
 from threading import Lock
 
@@ -18,11 +19,19 @@ EXEMPT_PATHS = {"/api/v1/health", "/", "/docs", "/openapi.json", "/redoc"}
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
+    instances: "weakref.WeakSet[RateLimitMiddleware]" = weakref.WeakSet()
+
     def __init__(self, app, per_minute: int) -> None:
         super().__init__(app)
         self.per_minute = per_minute
         self._hits: dict[str, deque[float]] = {}
         self._lock = Lock()
+        RateLimitMiddleware.instances.add(self)
+
+    def reset(self) -> None:
+        """Forget all clients (used between tests, which share one in-process app)."""
+        with self._lock:
+            self._hits.clear()
 
     def _allow(self, client: str) -> tuple[bool, int]:
         now = time.monotonic()

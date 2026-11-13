@@ -154,3 +154,103 @@ def forecast_horizons(query: dict[str, str | None], model: LoadedModel | None = 
         "model_version": model.version,
         "data_cutoff": model.metadata["data_cutoff"],
     }
+
+
+def _latest_series(prices: pd.DataFrame, query: dict[str, str | None]) -> tuple[str, ...]:
+    df = prices
+    for k in F.SERIES_KEYS:
+        v = query.get(k)
+        if v is not None:
+            df = df[df[k].fillna("").str.casefold() == v.casefold()]
+    g = df.assign(**{k: df[k].fillna("").astype(str) for k in F.SERIES_KEYS}).groupby(F.SERIES_KEYS).agg(
+        last=("arrival_date", "max"), n=("modal_price", "size")).reset_index()
+    g["enough"] = g["n"] > F.MIN_HISTORY
+    g = g.sort_values(["enough", "last", "n"])  # prefer series that can be forecast, then the most recent
+    return tuple(str(x) for x in g.iloc[-1][F.SERIES_KEYS])
+
+
+DAILY_DAYS = 7
+_TAIL = 60  # observations kept while rolling forward (features look back at most 30)
+
+
+def daily_forecast(query: dict[str, str | None], days: int = DAILY_DAYS, model: LoadedModel | None = None,
+                   today: date | None = None, live: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Day-by-day prices for the next `days` days (ADR-037).
+
+    The trained one-step model predicts the next day's price; that prediction is appended and the model is run
+    again, day after day ("recursive" forecasting). Series the model was trained on are marked `trained`; others go
+    through the same model and are marked as estimates (their accuracy was not tested). The range widens with the
+    square root of the step, from the one-step test-calibrated interval, and is labelled approximate.
+    """
+    model = model or get_model()
+    meta = model.metadata
+    prices = data_service.market_prices()
+    try:
+        key = resolve_series(prices, query)
+    except AmbiguousSeriesError:
+        key = _latest_series(prices, query)  # no variety chosen: the series with the most recent prices
+    series = dict(zip(F.SERIES_KEYS, key))
+    mask = np.ones(len(prices), dtype=bool)
+    for k, v in zip(F.SERIES_KEYS, key):
+        mask &= (prices[k].fillna("").astype(str) == v).to_numpy()
+    work = F.clean_observations(prices[mask]).tail(_TAIL).reset_index(drop=True)
+    if live and live.get("modal_price") and live.get("date"):
+        # Today's price published on data.gov.in (ADR-041): start the forecast from it, not from older stored prices.
+        ld = pd.Timestamp(str(live["date"])[:10])
+        if len(work) and ld > work["arrival_date"].iat[-1]:
+            row = work.iloc[[-1]].copy()
+            row["arrival_date"] = ld
+            row["modal_price"] = float(live["modal_price"])
+            row["min_price"] = float(live.get("min_price") or live["modal_price"])
+            row["max_price"] = float(live.get("max_price") or live["modal_price"])
+            work = pd.concat([work, row], ignore_index=True).tail(_TAIL).reset_index(drop=True)
+    if len(work) <= F.MIN_HISTORY:
+        raise InsufficientDataError(
+            f"This mandi has only {len(work)} usable prices; at least {F.MIN_HISTORY + 1} are needed for a forecast.",
+            {"series": series, "observations": len(work)})
+    trained = key in model.eligible_keys
+    last = work.iloc[-1]
+    last_date = pd.Timestamp(last["arrival_date"]).date()
+    last_price = float(last["modal_price"])
+    spread = float(last["max_price"] - last["min_price"]) / last_price if pd.notna(last["max_price"]) and pd.notna(last["min_price"]) else 0.0
+    today = today or date.today()
+    lead = (today - last_date).days
+    recent = 0 <= lead <= 14  # roll forward to today, then 7 more days; old series forecast from their last price
+    steps = lead + days if recent else days
+    iv = meta.get("interval") or {}
+    lo, hi = iv.get("log_return_quantiles", [None, None]) if iv.get("calibrated") else (None, None)
+
+    path = []
+    for k in range(1, steps + 1):
+        feat = F.build_features(work, meta["encodings"]).iloc[[-1]]
+        r = _predict_return(model.estimator, meta["selected_model"], feat)
+        prev = float(work["modal_price"].iat[-1])
+        price = prev * float(np.exp(r))
+        nxt = work.iloc[[-1]].copy()
+        nxt["arrival_date"] = work["arrival_date"].iat[-1] + pd.Timedelta(days=1)
+        nxt["modal_price"] = price
+        nxt["min_price"] = price * (1 - spread / 2)
+        nxt["max_price"] = price * (1 + spread / 2)
+        work = pd.concat([work, nxt], ignore_index=True).tail(_TAIL).reset_index(drop=True)
+        point = {"date": str(pd.Timestamp(nxt["arrival_date"].iat[0]).date()), "modal_price": round(price, 2)}
+        if lo is not None:
+            point["lower"] = round(price * float(np.exp(lo * np.sqrt(k))), 2)
+            point["upper"] = round(price * float(np.exp(hi * np.sqrt(k))), 2)
+        path.append(point)
+    shown = [p for p in path if p["date"] > str(today)][:days] if recent else path[:days]
+    for i, p in enumerate(shown, start=1):
+        p["day"] = i
+    sel = meta["selected_model"]
+    return {
+        "series": series,
+        "latest_observation": {"date": str(last_date), "modal_price": last_price},
+        "days": shown,
+        "starts": "today" if recent else "latest observation",
+        "trained": trained,
+        "estimate": not trained,
+        "model_version": model.version,
+        "selected_model": sel,
+        "data_cutoff": meta["data_cutoff"],
+        "one_step_test_metrics": meta["results"][sel]["test"] if trained else None,
+        "interval_level": iv.get("level") if lo is not None else None,
+    }

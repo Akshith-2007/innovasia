@@ -14,7 +14,10 @@ import `in`.kisancoldlink.app.domain.repository.SessionRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -45,6 +48,10 @@ class LotDetailViewModel @Inject constructor(
     val state: StateFlow<LotUiState> = _state.asStateFlow()
 
     init {
+        // Reload whenever the farmer switches or adds a lot (ADR-042).
+        viewModelScope.launch {
+            sessions.session.map { it?.lotId }.distinctUntilChanged().drop(1).collect { load(force = false) }
+        }
         load(force = false)
     }
 

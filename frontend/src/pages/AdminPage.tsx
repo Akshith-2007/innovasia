@@ -201,7 +201,7 @@ function Dashboard({ password, onAuthFail }: { password: string; onAuthFail: () 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Tile icon={Thermometer} label="Chamber air (DHT11)" value={fmt(r?.chamber_temp_c, "°C")} />
         <Tile icon={Droplets} label="Humidity (DHT11)" value={fmt(r?.humidity_pct, "%", 0)} />
-        <Tile icon={Waves} label="Coil / heat sink (DS18B20)" value={fmt(r?.coil_temp_c, "°C")} />
+        <Tile icon={Waves} label="Cooling system temp (DS18B20)" value={fmt(r?.coil_temp_c, "°C")} />
         <Tile
           icon={Power}
           label="Pump"
@@ -436,7 +436,7 @@ function Charts({ rows }: { rows: Row[] }) {
           <Tooltip {...tip} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Line dataKey="chamber_temp_c" name="Chamber air" stroke={chartColors.modal} dot={false} strokeWidth={2} isAnimationActive={false} connectNulls={false} />
-          <Line dataKey="coil_temp_c" name="Coil / heat sink" stroke="#3a7ca5" dot={false} strokeWidth={2} isAnimationActive={false} connectNulls={false} />
+          <Line dataKey="coil_temp_c" name="Cooling system" stroke="#3a7ca5" dot={false} strokeWidth={2} isAnimationActive={false} connectNulls={false} />
         </LineChart>
       </ChartBox>
       <ChartBox label="Humidity (%)">

@@ -2,8 +2,8 @@
   "mode": "manual",
   "pump_on": false,
   "auto": {
-    "upper_c": null,
-    "lower_c": null
+    "upper_c": 25.0,
+    "lower_c": 15.0
   },
   "pcm": {
     "mass_kg": 1.0,
@@ -11,12 +11,20 @@
     "melt_c": 0.0,
     "ambient_c": 30.0,
     "wall_area_m2": 0.24,
-    "insulation_mm": 25.0,
+    "insulation_mm": 22.0,
     "insulation_k": 0.036,
     "coil_w_per_k": null,
-    "state_of_charge": 1.0,
-    "updated_at": null
+    "state_of_charge": 0.76480090030479,
+    "updated_at": "2026-11-13T10:04:35.670504+00:00"
   },
-  "last_seen": null,
-  "last_reading": null
+  "last_seen": "2026-11-13T10:04:35.670504+00:00",
+  "last_reading": {
+    "chamber_temp_c": 23.5,
+    "humidity_pct": 46.1,
+    "coil_temp_c": 23.12,
+    "pump_on": false,
+    "uptime_s": 2161,
+    "failsafe_s": null,
+    "received_at": "2026-11-13T10:04:35.670504+00:00"
+  }
 }

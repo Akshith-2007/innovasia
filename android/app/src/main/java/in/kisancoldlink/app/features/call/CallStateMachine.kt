@@ -57,6 +57,9 @@ object CallStateMachine {
             if (event.hasAudio) CallPhase.PLAYING_REPORT else CallPhase.REPORT_COMPLETED
         phase == CallPhase.PLAYING_REPORT && event is CallEvent.ReportFinished -> CallPhase.REPORT_COMPLETED
         phase == CallPhase.REPORT_COMPLETED && event is CallEvent.Replay -> CallPhase.PLAYING_REPORT
+        // Progressive levels (ADR-038): ask for the next level, or finish with the goodbye.
+        phase == CallPhase.REPORT_COMPLETED && event is CallEvent.Generate -> CallPhase.GENERATING_REPORT
+        phase == CallPhase.REPORT_COMPLETED && event is CallEvent.Press2 -> CallPhase.PRESSED_2
         phase == CallPhase.GENERATING_GOODBYE && event is CallEvent.GoodbyeReady ->
             if (event.hasAudio) CallPhase.PLAYING_GOODBYE else CallPhase.CALL_COMPLETED
         phase == CallPhase.PLAYING_GOODBYE && event is CallEvent.GoodbyeFinished -> CallPhase.CALL_COMPLETED

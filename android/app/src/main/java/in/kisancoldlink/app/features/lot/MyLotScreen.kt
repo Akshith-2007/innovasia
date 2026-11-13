@@ -25,6 +25,9 @@ fun MyLotScreen(viewModel: LotDetailViewModel = hiltViewModel()) {
             detail.mandis.forEach { KeyValue(it.market, stringResource(R.string.distance_km, Numbers.plain(it.distanceKm)) +
                 " · ₹" + Money.inr(it.transportPerQuintal) + "/q") }
         }
-        detail.headlineMandi?.let { StorageComparison(it) }
+        detail.headlineMandi?.let {
+            `in`.kisancoldlink.app.features.storage.ForecastDaysCard(it)
+            StorageComparison(it)
+        }
     }
 }

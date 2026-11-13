@@ -149,22 +149,20 @@ def report_body(view: dict[str, Any], lang: Language, today: date | None = None)
         obs = market.get(m["market"]) or {}
         d = obs.get("arrival_date") or m["latest_observation"]["date"]
         modal = obs.get("modal_price", m["latest_observation"]["modal_price"])
-        stale = d != today.isoformat()
+        live = bool(obs.get("live"))
         has_range = (obs.get("min_price") is not None and obs.get("max_price") is not None
                      and obs["min_price"] != obs["max_price"])
         d = spoken_date(d, lang)
         if te:
-            line = f"{m['market']} మార్కెట్‌లో {d} నాటికి నమోదైన ధర క్వింటాల్‌కు సుమారుగా {money(modal)} రూపాయలు, అంటే కిలోకు {modal / 100:.0f} రూపాయలు."
+            when = "ఈరోజు" if live else f"{d} నాటికి"
+            line = f"{m['market']} మార్కెట్‌లో {when} ధర క్వింటాల్‌కు సుమారుగా {money(modal)} రూపాయలు, అంటే కిలోకు {modal / 100:.0f} రూపాయలు."
             if has_range:
                 line += f" కనిష్ఠ ధర {money(obs['min_price'])}, గరిష్ఠ ధర {money(obs['max_price'])} రూపాయలు."
-            if stale:
-                line += " ఇది నిల్వ ఉన్న అధికారిక సమాచారం, ఈరోజు ప్రత్యక్ష ధర కాదు."
         else:
-            line = f"At {m['market']} market, the price recorded on {d} was about {money(modal)} rupees per quintal, that is {modal / 100:.0f} rupees per kilo."
+            when = "today" if live else f"on {d}"
+            line = f"At {m['market']} market, the price {when} was about {money(modal)} rupees per quintal, that is {modal / 100:.0f} rupees per kilo."
             if has_range:
                 line += f" The minimum was {money(obs['min_price'])} and the maximum {money(obs['max_price'])} rupees."
-            if stale:
-                line += " This is stored official data, not today's live price."
         out.append(line)
 
     # C. mandi comparison (sell now at each mandi)
@@ -194,28 +192,36 @@ def report_body(view: dict[str, Any], lang: Language, today: date | None = None)
     # D. selling versus storage (best mandi only)
     rec = cmp.get("recommendation")
     best = next((m for m in avail if rec and m["market"] == rec["market"]), None)
+    # Next 7 days at the best mandi (or the first one with a forecast), summarised, not read day by day.
+    fm = best or next((m for m in avail if m.get("forecast_days")), None)
+    days = (fm or {}).get("forecast_days") or []
+    if days:
+        lo = min(days, key=lambda d: d["modal_price"])
+        hi = max(days, key=lambda d: d["modal_price"])
+        est = fm.get("estimate_only")
+        if te:
+            out.append(f"{fm['market']}లో వచ్చే {len(days)} రోజుల ధరల అంచనా: అత్యల్పం {spoken_date(lo['date'], lang)}న క్వింటాల్‌కు "
+                       f"{money(lo['modal_price'])} రూపాయలు, అత్యధికం {spoken_date(hi['date'], lang)}న {money(hi['modal_price'])} రూపాయలు."
+                       + (" ఇది అంచనా మాత్రమే." if est else ""))
+        else:
+            out.append(f"Over the next {len(days)} days at {fm['market']}, the forecast low is {money(lo['modal_price'])} rupees per quintal on "
+                       f"{spoken_date(lo['date'], lang)} and the high is {money(hi['modal_price'])} rupees on {spoken_date(hi['date'], lang)}."
+                       + (" This is an estimate." if est else ""))
     if storage == "sell_now":
         out.append("నిల్వ ఎంపిక నమోదు కాలేదు, అందుకే ఇప్పుడే అమ్మే లెక్క మాత్రమే చెప్పాను."
                    if te else "No storage option is on record, so I only compared selling now.")
     elif best:
-        for o in best["options"][1:]:
-            mape = o.get("forecast_test_mape")
-            if te:
-                line = (f"{best['market']}లో {o['days']} రోజులు నిల్వ చేసి అమ్మితే అంచనా ధర క్వింటాల్‌కు {money(o['price_per_quintal'])} రూపాయలు. "
-                        f"నిల్వ ఖర్చు {money(o['storage_cost'])} రూపాయలు, నష్టం తర్వాత అమ్మే సరుకు {qty(round(o['sellable_quintals'], 2))} క్వింటాళ్లు. "
-                        f"మిగిలేది {money(o['net_revenue'])} రూపాయలు.")
-                if mape is not None:
-                    line += f" ఇది అంచనా మాత్రమే, పరీక్షలో సగటు తేడా సుమారు {mape:.0f} శాతం."
-            else:
-                line = (f"Storing for {o['days']} days and selling at {best['market']}: forecast price {money(o['price_per_quintal'])} rupees per quintal, "
-                        f"storage cost {money(o['storage_cost'])} rupees, {qty(round(o['sellable_quintals'], 2))} quintals left after losses, "
-                        f"leaving {money(o['net_revenue'])} rupees.")
-                if mape is not None:
-                    line += f" This is only a forecast; in testing it was off by about {mape:.0f} percent on average."
-            out.append(line)
-        for u in best.get("unavailable_horizons", []):
-            out.append(f"{u['days']} రోజుల నిల్వ లెక్క చెప్పలేను: {_reason(u['reason'], lang)}" if te
-                       else f"I can't give a {u['days']}-day storage figure: {u['reason']}")
+        stored = best["options"][1:]
+        if stored:
+            top = max(stored, key=lambda o: o["net_revenue"])
+            out.append(f"{best['market']}లో నిల్వ చేస్తే, {top['days']} రోజుల తర్వాత అమ్మడం మంచిది: అంచనా ధర క్వింటాల్‌కు "
+                       f"{money(top['price_per_quintal'])} రూపాయలు, నిల్వ ఖర్చు {money(top['storage_cost'])} రూపాయలు, మిగిలేది "
+                       f"{money(top['net_revenue'])} రూపాయలు." if te else
+                       f"If you store and sell at {best['market']}, day {top['days']} looks best: forecast {money(top['price_per_quintal'])} "
+                       f"rupees per quintal, storage {money(top['storage_cost'])} rupees, leaving {money(top['net_revenue'])} rupees.")
+        for u in best.get("unavailable_horizons", [])[:1]:
+            out.append(f"{u['days']} రోజులు, ఆ పైన నిల్వ లెక్క చెప్పలేను: {_reason(u['reason'], lang)}" if te
+                       else f"I can't give figures from day {u['days']} on: {u['reason']}")
 
     # E. recommendation (decision stays with the farmer)
     if rec:
@@ -241,3 +247,143 @@ def report_body(view: dict[str, Any], lang: Language, today: date | None = None)
         out.append("బాబాయ్, ఈ మండీల్లో దేనికీ నమ్మదగిన లెక్క చేయలేకపోయాను, అందుకే ఏ సలహా ఇవ్వడం లేదు."
                    if te else "Babai, I couldn't make a reliable calculation for any of these mandis, so I'm not giving a recommendation.")
     return " ".join(out)
+
+
+# --- Progressive delivery (ADR-038): level 1 summary, level 2 one mandi, level 3 all mandis in chunks --------------
+CHUNK = 3
+
+
+def market_rows(view: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Mandis with prices (recommended first, then highest price) and the names of mandis without data."""
+    cmp, market = view["comparison"], view.get("market") or {}
+    rec = (cmp.get("recommendation") or {}).get("market")
+    rows = []
+    for m in cmp["mandis"]:
+        if not m["available"]:
+            continue
+        obs = market.get(m["market"]) or {}
+        rows.append({
+            "name": m["market"], "distance_km": m["distance_km"],
+            "modal": obs.get("modal_price", m["latest_observation"]["modal_price"]),
+            "min": obs.get("min_price"), "max": obs.get("max_price"),
+            "date": obs.get("arrival_date") or m["latest_observation"]["date"], "live": bool(obs.get("live")),
+            "now": m["options"][0], "best": m["best"], "days": m.get("forecast_days") or [], "estimate": m.get("estimate_only"),
+        })
+    rows.sort(key=lambda r: (r["name"] != rec, -r["modal"]))
+    missing = [m["market"] for m in cmp["mandis"] if not m["available"]]
+    return rows, missing
+
+
+def _price_when(row: dict[str, Any], lang: Language) -> str:
+    if row["live"]:
+        return "ఈరోజు" if lang == "te" else "today"
+    return f"{spoken_date(row['date'], lang)} నాటికి" if lang == "te" else f"on {spoken_date(row['date'], lang)}"
+
+
+def _price_line(r: dict[str, Any], crop: str, lang: Language) -> str:
+    te = lang == "te"
+    has_range = r["min"] is not None and r["max"] is not None and r["min"] != r["max"]
+    if te:
+        s = f"{r['name']} మార్కెట్‌లో {_price_when(r, lang)} {crop} "
+        s += (f"కనిష్ఠ ధర {money(r['min'])}, గరిష్ఠ ధర {money(r['max'])}, సాధారణ ధర {money(r['modal'])} రూపాయలు బాబాయ్. ఇవన్నీ క్వింటాల్‌కు."
+              if has_range else f"ధర క్వింటాల్‌కు {money(r['modal'])} రూపాయలు బాబాయ్.")
+    else:
+        s = f"At {r['name']} market {_price_when(r, lang)}, {crop} "
+        s += (f"was at least {money(r['min'])}, at most {money(r['max'])}, and usually {money(r['modal'])} rupees. All per quintal."
+              if has_range else f"was {money(r['modal'])} rupees per quintal.")
+    return s
+
+
+def level1(view: dict[str, Any], lang: Language) -> tuple[str, str | None]:
+    """Short summary: price range, best-price mandi, where most money is left. Returns (script, mandi for level 2)."""
+    te = lang == "te"
+    crop = crop_name(view["lot"]["commodity"], lang)
+    rows, missing = market_rows(view)
+    if not rows:
+        return ("బాబాయ్, మీ దగ్గరి మండీల్లో ఇప్పుడు ధరల సమాచారం లేదు. తర్వాత మళ్లీ ప్రయత్నిద్దాం." if te
+                else "Babai, there are no prices for your nearby mandis right now. Let's try again later."), None
+    top = max(rows, key=lambda r: r["modal"])
+    rec = (view["comparison"].get("recommendation") or {})
+    rec_name = rec.get("market")
+    net = (rec.get("option") or {}).get("net_revenue")
+    if len(rows) == 1:
+        out = (f"బాబాయ్, మీ దగ్గర {top['name']} మార్కెట్ ధర మాత్రమే అందుబాటులో ఉంది. {_price_when(top, lang)} {crop} క్వింటాల్‌కు సుమారు {money(top['modal'])} రూపాయలు."
+               if te else f"Babai, only {top['name']} market has prices. {crop} was about {money(top['modal'])} rupees per quintal {_price_when(top, lang)}.")
+    else:
+        lo, hi = min(r["modal"] for r in rows), max(r["modal"] for r in rows)
+        out = (f"బాబాయ్, మీ దగ్గరి {len(rows)} మండీల్లో {crop} ధరలు క్వింటాల్‌కు సుమారు {money(lo)} నుంచి {money(hi)} రూపాయల వరకు ఉన్నాయి. "
+               f"{top['name']} మార్కెట్‌లో ఎక్కువ ధర, {money(top['modal'])} రూపాయలు నమోదైంది."
+               if te else f"Babai, across {len(rows)} nearby mandis {crop} is about {money(lo)} to {money(hi)} rupees per quintal. "
+               f"{top['name']} has the best price, {money(top['modal'])} rupees.")
+    if rec_name and net is not None and net >= 0:
+        if rec_name != top["name"]:
+            out += (f" కానీ రవాణా ఖర్చు తీసేస్తే {rec_name}లో ఎక్కువ మిగులుతుంది, సుమారు {money(net)} రూపాయలు." if te
+                    else f" But after transport, {rec_name} leaves you more, about {money(net)} rupees.")
+        else:
+            out += (f" రవాణా ఖర్చు తీసేసినా అక్కడే ఎక్కువ మిగులుతుంది, సుమారు {money(net)} రూపాయలు." if te
+                    else f" Even after transport it leaves you the most, about {money(net)} rupees.")
+    cs = view["comparison"].get("cold_storage_suggestion")
+    if cs:  # no cooling for a perishable crop, and a nearby cold storage leaves more money (ADR-041)
+        st = cs["cold_storage"]
+        out += (f" బాబాయ్, ఇక్కడ దగ్గర్లో {qty(st['distance_km'])} కిలోమీటర్ల దూరంలో {st['name']} ఉంది. అక్కడికి తీసుకెళ్లడానికి "
+                f"{money(cs['transport_to_storage'])} రూపాయలు, అద్దె {money(cs['storage_cost'])} రూపాయలు ఖర్చు అవుతుంది. కానీ అక్కడ పెడితే "
+                f"షెల్ఫ్ లైఫ్ {cs['shelf_life_days_without']} రోజుల నుంచి {cs['shelf_life_days_cold']} రోజులకు పెరుగుతుంది. "
+                f"{cs['days']} రోజుల తర్వాత {cs['market']}లో అమ్మితే మొత్తంగా సుమారు {money(cs['gain'])} రూపాయలు ఎక్కువ లాభం వస్తుంది."
+                if te else
+                f" Babai, there is {st['name']} nearby, {qty(st['distance_km'])} kilometres away. Taking it there costs "
+                f"{money(cs['transport_to_storage'])} rupees and rent is {money(cs['storage_cost'])} rupees, but shelf life goes from "
+                f"{cs['shelf_life_days_without']} to {cs['shelf_life_days_cold']} days. Selling at {cs['market']} after {cs['days']} days "
+                f"leaves about {money(cs['gain'])} rupees more overall.")
+    focus = rec_name or top["name"]
+    if len(rows) > 1 or missing:
+        out += (f" {focus} వివరాలు కావాలంటే ఒకటి, అన్ని మార్కెట్ల ధరలు కావాలంటే రెండు, ముగించాలంటే మూడు నొక్కండి." if te
+                else f" Press 1 for {focus} details, 2 for all markets, or 3 to finish.")
+    else:
+        out += (f" {focus} వివరాలు కావాలంటే ఒకటి, ముగించాలంటే మూడు నొక్కండి." if te else f" Press 1 for {focus} details, or 3 to finish.")
+    return out, focus
+
+
+def level2(view: dict[str, Any], market: str, lang: Language) -> str:
+    te = lang == "te"
+    crop = crop_name(view["lot"]["commodity"], lang)
+    rows, missing = market_rows(view)
+    r = next((x for x in rows if x["name"].casefold() == market.casefold()), None)
+    if r is None:
+        return (f"బాబాయ్, {market} మార్కెట్ ధరల సమాచారం లేదు." if te else f"Babai, there are no prices for {market}.")
+    out = _price_line(r, crop, lang)
+    now = r["now"]
+    out += (f" {qty(r['distance_km'])} కిలోమీటర్ల దూరం, రవాణా ఖర్చు {money(now['transport_cost'])} రూపాయలు. ఇప్పుడే అమ్మితే మిగిలేది {money(now['net_revenue'])} రూపాయలు."
+            if te and now["net_revenue"] >= 0 else
+            f" {qty(r['distance_km'])} కిలోమీటర్ల దూరం, రవాణా ఖర్చు {money(now['transport_cost'])} రూపాయలు. ఇప్పుడే అమ్మితే {money(now['net_revenue'])} రూపాయల నష్టం."
+            if te else
+            f" It is {qty(r['distance_km'])} kilometres away; transport costs {money(now['transport_cost'])} rupees. Selling now leaves "
+            + (f"{money(now['net_revenue'])} rupees." if now["net_revenue"] >= 0 else f"a loss of {money(now['net_revenue'])} rupees."))
+    if r["days"]:
+        hi = max(r["days"], key=lambda d: d["modal_price"])
+        out += (f" వచ్చే వారంలో అత్యధిక అంచనా {spoken_date(hi['date'], lang)}న {money(hi['modal_price'])} రూపాయలు." if te
+                else f" This week's forecast peaks on {spoken_date(hi['date'], lang)} at {money(hi['modal_price'])} rupees.")
+    others = len(rows) > 1 or missing
+    out += ((" అన్ని మార్కెట్ల ధరలు కావాలంటే రెండు, ముగించాలంటే మూడు నొక్కండి." if others else " ముగించాలంటే మూడు నొక్కండి.") if te
+            else (" Press 2 for all markets, or 3 to finish." if others else " Press 3 to finish."))
+    return out
+
+
+def level3(view: dict[str, Any], offset: int, lang: Language) -> tuple[str, int | None, list[str]]:
+    """Up to CHUNK mandis from `offset`. Returns (script, next offset or None, mandis covered in this chunk)."""
+    te = lang == "te"
+    crop = crop_name(view["lot"]["commodity"], lang)
+    rows, missing = market_rows(view)
+    chunk = rows[offset:offset + CHUNK]
+    rest = rows[offset + CHUNK:]
+    lines = [_price_line(r, crop, lang) for r in chunk]
+    names = [r["name"] for r in chunk]
+    if rest:
+        lines.append(f"ఇప్పుడు {', '.join(names)} మార్కెట్ల ధరలు చెప్పాను. ఇంకా {', '.join(r['name'] for r in rest[:CHUNK])} ధరలు కూడా చెప్పనా? "
+                     "చెప్పాలంటే ఒకటి, ముగించాలంటే మూడు నొక్కండి." if te else
+                     f"That was {', '.join(names)}. Shall I tell you {', '.join(r['name'] for r in rest[:CHUNK])} too? Press 1 to continue, or 3 to finish.")
+        return " ".join(lines), offset + CHUNK, names
+    if missing:  # never drop a mandi silently
+        lines.append(f"{', '.join(missing)} మండీలకు ధరల సమాచారం లేదు." if te else f"There are no prices for {', '.join(missing)}.")
+    lines.append("అన్ని మార్కెట్ల ధరలు చెప్పాను బాబాయ్. మళ్లీ వినాలంటే మళ్లీ వినండి నొక్కండి, ముగించాలంటే మూడు నొక్కండి." if te
+                 else "That's every market, Babai. Press replay to hear it again, or 3 to finish.")
+    return " ".join(lines), None, names

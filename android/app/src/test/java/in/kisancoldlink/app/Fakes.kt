@@ -33,6 +33,10 @@ class FakeSessions(language: AppLanguage = AppLanguage.TELUGU, session: LotSessi
     override val onboarded = MutableStateFlow(true)
     override val session = MutableStateFlow(session)
     override val reminder = MutableStateFlow(ReminderSettings())
+    override val adminPassword = MutableStateFlow<String?>(null)
+    override val role = MutableStateFlow<`in`.kisancoldlink.app.domain.model.Role?>(`in`.kisancoldlink.app.domain.model.Role.FARMER)
+    override suspend fun saveAdmin(password: String) { adminPassword.value = password }
+    override suspend fun clearAdmin() { adminPassword.value = null }
     override suspend fun setLanguage(language: AppLanguage) { this.language.value = language }
     override suspend fun setOnboarded() { onboarded.value = true }
     override suspend fun saveSession(session: LotSession) { this.session.value = session }
@@ -53,19 +57,29 @@ class FakeAdvisories(private val withAudio: Boolean = true) : AdvisoryRepository
     val requested = mutableListOf<Pair<AdvisoryStage, AppLanguage>>()
     var failStage: AdvisoryStage? = null
     var saved: Advisory? = null
-    override suspend fun prepare(session: LotSession, stage: AdvisoryStage, language: AppLanguage): Result<Advisory> {
+    var lastMarket: String? = null
+    var lastOffset: Int = 0
+    override suspend fun prepare(session: LotSession, stage: AdvisoryStage, language: AppLanguage,
+                                 market: String?, offset: Int): Result<Advisory> {
+        lastMarket = market; lastOffset = offset
         requested += stage to language
         if (stage == failStage) return Result.failure(AppError.Network("offline"))
         val script = scriptFor(stage, language, session)
         return Result.success(Advisory(stage, language, script, if (withAudio) File("$stage.mp3") else null,
-            if (withAudio) null else "Azure Speech is not configured", aiNarrated = false))
+            if (withAudio) null else "Azure Speech is not configured", aiNarrated = false,
+            segment = when (stage) {
+                AdvisoryStage.REPORT -> `in`.kisancoldlink.app.domain.model.Segment(1, "A", null, 5)
+                AdvisoryStage.MARKET -> `in`.kisancoldlink.app.domain.model.Segment(2, "A", null, 5)
+                AdvisoryStage.MARKETS -> `in`.kisancoldlink.app.domain.model.Segment(3, "A", if (offset == 0) 3 else null, 5)
+                else -> null
+            }))
     }
     override suspend fun lastReport(session: LotSession, language: AppLanguage): Advisory? = saved
 
     companion object {
         fun scriptFor(stage: AdvisoryStage, language: AppLanguage, s: LotSession) = when (stage) {
             AdvisoryStage.GREETING -> if (language == AppLanguage.TELUGU) "బాబాయ్... శుభోదయం! మీ ${s.cropTe} పంట" else "Good morning, Babai! your ${s.cropEn}"
-            AdvisoryStage.REPORT -> "report-$language"
+            AdvisoryStage.REPORT, AdvisoryStage.MARKET, AdvisoryStage.MARKETS -> "report-$language"
             AdvisoryStage.GOODBYE -> if (language == AppLanguage.TELUGU) "సరే బాబాయ్! ధన్యవాదాలు." else "Alright Babai, thank you!"
         }
     }

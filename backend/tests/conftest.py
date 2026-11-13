@@ -26,10 +26,15 @@ def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("BEDROCK_MODEL_ID", "")
     monkeypatch.setenv("AZURE_SPEECH_KEY", "")
     monkeypatch.setenv("AZURE_SPEECH_REGION", "")
+    monkeypatch.setenv("TTS_PROVIDER", "none")
+    monkeypatch.setenv("AUTO_CALL_CHECK_MINUTES", "0")  # no background price checks in tests
     monkeypatch.setenv("MOBILE_LINK_SECRET", "")
     (tmp_path / "models").mkdir()
     get_settings.cache_clear()
     model_loader._load.cache_clear()
+    from app.core.rate_limit import RateLimitMiddleware
+    for limiter in list(RateLimitMiddleware.instances):
+        limiter.reset()  # every test starts with a fresh one-minute window
     yield get_settings()
     get_settings.cache_clear()
     model_loader._load.cache_clear()

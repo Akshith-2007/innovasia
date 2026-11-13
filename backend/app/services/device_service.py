@@ -71,7 +71,7 @@ def pcm_physics(pcm: dict[str, Any], chamber: float | None, coil: float | None, 
     """Energy balance of the PCM chamber.
 
     capacity  E = m * L                         (kJ, latent heat only)
-    heat in   Q = UA * (T_ambient - T_chamber), UA = area * k / thickness   (W)
+    heat in   Q = UA * (T_ambient - T_melt), UA = area * k / thickness   (W, chamber held at the PCM melting point)
     recharge  P = coil_UA * (T_melt - T_coil) while the pump runs and the coil is colder than the melt point (W)
     backup    t = remaining E / Q               (h)
     """
@@ -80,7 +80,9 @@ def pcm_physics(pcm: dict[str, Any], chamber: float | None, coil: float | None, 
         return {"configured": False, "missing": missing}
     capacity_kj = pcm["mass_kg"] * pcm["latent_kj_per_kg"]
     ua = pcm["wall_area_m2"] * pcm["insulation_k"] / (pcm["insulation_mm"] / 1000)
-    t_in = chamber if chamber is not None else pcm["melt_c"]
+    # ADR-036: heat leak at the design point, i.e. the PCM holding the chamber at its melting point.
+    # Using the live chamber reading made a warm (failing) chamber look like a longer backup.
+    t_in = pcm["melt_c"]
     load_w = max(0.0, ua * (pcm["ambient_c"] - t_in))
     charge_w = None
     if pcm.get("coil_w_per_k") is not None and coil is not None:
@@ -132,6 +134,10 @@ def record_telemetry(reading: dict[str, Any]) -> dict[str, Any]:
         state["last_seen"] = now.isoformat()
         state["last_reading"] = {**reading, "received_at": now.isoformat()}
         _save_state(state)
+        from app.services import device_alerts  # ADR-034
+        if reading.get("failsafe_s"):
+            device_alerts.record_failsafe(int(reading["failsafe_s"]), now)
+        device_alerts.evaluate(state, now)
         path = _dir() / "telemetry" / f"{now:%Y-%m-%d}.csv"
         new = not path.exists()
         with path.open("a", newline="", encoding="utf-8") as fh:

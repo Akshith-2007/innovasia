@@ -69,7 +69,10 @@ fun AnalysisScreen(onBack: () -> Unit, viewModel: LotDetailViewModel = hiltViewM
         RecommendationCard(detail)
         SectionTitle(stringResource(R.string.mandi_comparison))
         detail.mandis.forEach { MandiComparisonCard(it, it.market == detail.recommendation?.market, detail.lot.marketFeePct != null) }
-        detail.headlineMandi?.let { StorageComparison(it) }
+        detail.headlineMandi?.let {
+            `in`.kisancoldlink.app.features.storage.ForecastDaysCard(it)
+            StorageComparison(it)
+        }
         KclCard {
             SectionTitle(stringResource(R.string.assumptions))
             detail.assumptions.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }

@@ -20,7 +20,7 @@ class LocalizedContext(base: Context, private val localized: Resources) : Contex
     override fun getResources(): Resources = localized
 }
 
-fun AppLanguage.locale(): Locale = Locale.forLanguageTag(if (this == AppLanguage.TELUGU) "te-IN" else "en-IN")
+fun AppLanguage.locale(): Locale = Locale.forLanguageTag("$code-IN")  // te-IN, en-IN, kn-IN, hi-IN
 
 fun Context.localized(language: AppLanguage): Context {
     val config = Configuration(resources.configuration).apply { setLocale(language.locale()) }
