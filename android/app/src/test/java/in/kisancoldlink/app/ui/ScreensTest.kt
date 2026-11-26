@@ -81,7 +81,7 @@ class ScreensTest {
         compose.onNodeWithTag("crop_name").assertIsDisplayed()
         compose.onNodeWithText("వరి").assertIsDisplayed()
         compose.onNodeWithText("E2E Test (sample inputs)", substring = true).assertDoesNotExist() // never the farmer's name
-        compose.onNodeWithText("నిల్వ ఉన్న అధికారిక సమాచారం, ఈరోజు ప్రత్యక్ష ధర కాదు").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("నాటి ధర", substring = true).performScrollTo().assertIsDisplayed() // dated, not labelled live
         compose.onNodeWithTag("talk").performScrollTo().assertIsDisplayed()
     }
 
@@ -142,5 +142,74 @@ class ScreensTest {
     @Test fun callNetworkErrorShowsRetry() {
         call(CallUiState(phase = CallPhase.ERROR, error = AppError.Network("x")))
         compose.onNodeWithText("మళ్లీ ప్రయత్నించండి").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun incomingCallAnswerAndDecline() {
+        var answered = 0; var declined = 0
+        show { `in`.kisancoldlink.app.features.call.IncomingCallContent({ answered++ }, { declined++ }) }
+        compose.onNodeWithText("బాబాయ్, రైతన్న మీకు కాల్ చేస్తున్నాడు").assertIsDisplayed()
+        compose.onNodeWithTag("answer").performClick()
+        compose.onNodeWithTag("decline").performClick()
+        assertEquals(1, answered); assertEquals(1, declined)
+    }
+
+    private val hot = `in`.kisancoldlink.app.domain.model.StorageAlert("a", `in`.kisancoldlink.app.domain.model.StorageAlertKind.CHAMBER_HOT, true, "", 12.4, 4.0, 10.0, null)
+    private val fault = hot.copy(id = "b", kind = `in`.kisancoldlink.app.domain.model.StorageAlertKind.COOLING_FAULT, coolingC = 13.0)
+
+    @Test fun adminDashboardShowsReadingsAndAlerts() {
+        val status = `in`.kisancoldlink.app.domain.model.StorageStatus(true, 3.0, 12.4, 88.0, 4.0, true, true, "manual", 10.0, 6.0, 4.5, 80)
+        var pump: Boolean? = null; var heard: String? = null
+        show(AppLanguage.ENGLISH) {
+            `in`.kisancoldlink.app.features.admin.AdminHomeContent(
+                `in`.kisancoldlink.app.features.admin.AdminUiState(status, listOf(hot)), AppLanguage.ENGLISH, { pump = it }, { heard = it }, {}, {})
+        }
+        compose.onNodeWithText("Chamber is warmer than its limit").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Acknowledge").assertDoesNotExist() // a call, not an acknowledge button
+        compose.onNodeWithText("Hear what to do").performScrollTo().performClick()
+        assertEquals("a", heard)
+        compose.onNodeWithTag("chamber_card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("pump_off").performScrollTo().performClick()
+        assertEquals(false, pump)
+    }
+
+    @Test fun storageAlertIsACall() {
+        var answered = false; var ended = false
+        val S = `in`.kisancoldlink.app.features.admin.StorageAlertViewModel.UiState(alert = fault)
+        show { `in`.kisancoldlink.app.features.admin.StorageAlertContent(S, { answered = true }, {}, { ended = true }) }
+        compose.onNodeWithText("మీ కోల్డ్ స్టోరేజ్ గురించి రైతన్న కాల్ చేస్తున్నాడు").assertIsDisplayed()
+        compose.onNodeWithTag("alert_answer").performScrollTo().performClick()
+        compose.onNodeWithTag("alert_decline").performScrollTo().performClick()
+        assertEquals(true, answered); assertEquals(true, ended)
+    }
+
+    @Test fun storageAlertAfterExplanationOffersReplay() {
+        var replayed = false
+        val S = `in`.kisancoldlink.app.features.admin.StorageAlertViewModel.UiState(alert = fault,
+            stage = `in`.kisancoldlink.app.features.admin.AlertCallStage.FINISHED)
+        show { `in`.kisancoldlink.app.features.admin.StorageAlertContent(S, {}, { replayed = true }, {}) }
+        compose.onNodeWithTag("alert_replay").performScrollTo().performClick()
+        assertEquals(true, replayed)
+        compose.onNodeWithTag("alert_end").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun welcomeOffersAdminLogin() {
+        var admin = false
+        show { WelcomeContent(AppLanguage.TELUGU, {}, {}, { admin = true }) }
+        compose.onNodeWithTag("role_admin").performScrollTo().performClick()
+        assertEquals(true, admin)
+    }
+
+    @Test fun kannadaAndHindiScreensRender() {
+        show(AppLanguage.KANNADA) { CallContent(CallUiState(phase = CallPhase.WAITING_FOR_SELECTION), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
+        compose.onNodeWithTag("option1").assertIsDisplayed()
+        compose.onNodeWithText("ರೈತಣ್ಣ", substring = true).assertExists()
+    }
+
+    @Test fun languagePickerOffersFour() {
+        var chosen: AppLanguage? = null
+        show { WelcomeContent(AppLanguage.TELUGU, { chosen = it }, {}) }
+        compose.onNodeWithTag("lang_hi").performScrollTo().performClick()
+        assertEquals(AppLanguage.HINDI, chosen)
+        compose.onNodeWithTag("lang_kn").assertExists()
     }
 }

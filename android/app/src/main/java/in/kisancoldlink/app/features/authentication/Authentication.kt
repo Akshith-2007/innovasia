@@ -113,14 +113,14 @@ class AuthViewModel @Inject constructor(
 }
 
 @Composable
-fun AuthScreen(onDone: () -> Unit, viewModel: AuthViewModel = hiltViewModel()) {
+fun AuthScreen(onDone: () -> Unit, onAdmin: () -> Unit = {}, viewModel: AuthViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val language by viewModel.language.collectAsStateWithLifecycle()
     if (state.step is AuthStep.Done) {
         androidx.compose.runtime.LaunchedEffect(Unit) { onDone() }
         return
     }
-    AuthContent(state, language, viewModel::onName, viewModel::onPhone, viewModel::submit, viewModel::choose, viewModel::confirm, viewModel::back)
+    AuthContent(state, language, viewModel::onName, viewModel::onPhone, viewModel::submit, viewModel::choose, viewModel::confirm, viewModel::back, onAdmin)
 }
 
 @Composable
@@ -133,6 +133,7 @@ fun AuthContent(
     onChoose: (FarmerLot) -> Unit,
     onConfirm: () -> Unit,
     onBack: () -> Unit,
+    onAdmin: () -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -164,6 +165,7 @@ fun AuthContent(
                     MessageBox(errorText(it), modifier = Modifier.testTag("auth_error"))
                 }
                 Text(stringResource(R.string.identify_demo_note), style = MaterialTheme.typography.bodySmall, color = KclColors.Muted)
+                SecondaryButton(stringResource(R.string.role_admin), onAdmin)
             }
             is AuthStep.ChooseLot -> {
                 Text(stringResource(R.string.choose_lot_title), style = MaterialTheme.typography.headlineMedium, color = KclColors.ForestDeep)

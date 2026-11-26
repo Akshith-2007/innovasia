@@ -28,3 +28,15 @@ frontend/playwright-report/
 backend/data/lots/
 # Raithanna advisory scripts and audio contain lot figures (ADR-030)
 backend/data/advisory/
+
+# --- secrets & local caches (added during cleanup) ---
+.env
+.env.*
+!.env.example
+.emv
+*.pem
+credentials.json
+node_modules/
+__pycache__/
+*.pyc
+.claude/worktrees/

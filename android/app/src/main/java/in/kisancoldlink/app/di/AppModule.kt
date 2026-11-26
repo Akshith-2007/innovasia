@@ -25,6 +25,8 @@ abstract class AppModule {
     @Binds abstract fun lots(impl: RemoteLotRepository): LotRepository
     @Binds abstract fun advisories(impl: RemoteAdvisoryRepository): AdvisoryRepository
     @Binds abstract fun sessions(impl: SessionStore): SessionRepository
+    @Binds abstract fun alerts(impl: `in`.kisancoldlink.app.data.repository.RemoteAlertRepository): `in`.kisancoldlink.app.domain.repository.AlertRepository
+    @Binds abstract fun storage(impl: `in`.kisancoldlink.app.data.repository.RemoteStorageRepository): `in`.kisancoldlink.app.domain.repository.StorageRepository
     @Binds abstract fun player(impl: ExoAudioPlayer): AudioPlayer
 
     companion object {

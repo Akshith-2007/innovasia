@@ -65,8 +65,19 @@ fun CallScreen(onFinished: () -> Unit, onOpenAnalysis: () -> Unit, viewModel: Ca
         onPlaySaved = viewModel::playSavedReport,
         onAnalysis = onOpenAnalysis,
         onHome = viewModel::endCall,
+        onLevel = { a ->
+            when (a) {
+                LevelAction.FOCUS -> viewModel.focusMarket()
+                LevelAction.ALL -> viewModel.allMarkets(fromStart = true)
+                LevelAction.NEXT -> viewModel.allMarkets(fromStart = false)
+                LevelAction.FINISH -> viewModel.finish()
+            }
+        },
     )
 }
+
+/** Buttons after a report level (ADR-038); numbers match what Raithanna says. */
+enum class LevelAction { FOCUS, ALL, NEXT, FINISH }
 
 @Composable
 fun CallContent(
@@ -81,6 +92,7 @@ fun CallContent(
     onPlaySaved: () -> Unit,
     onAnalysis: () -> Unit,
     onHome: () -> Unit,
+    onLevel: (LevelAction) -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxSize().background(KclColors.ForestDeep).safeDrawingPadding().verticalScroll(rememberScrollState())
@@ -113,6 +125,7 @@ fun CallContent(
                     enabled = state.optionsEnabled, primary = false, modifier = Modifier.weight(1f).testTag("option2"))
             }
             CallPhase.REPORT_COMPLETED -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LevelButtons(state.segment, onLevel)
                 if (state.reportHasAudio) BigButton(stringResource(R.string.replay_report), onReplay, icon = Icons.Filled.Replay,
                     container = KclColors.Amber, content = KclColors.Ink, modifier = Modifier.testTag("replay"))
                 if (state.audioProblem != null) SecondaryButton(stringResource(R.string.retry_audio), onRetryAudio, icon = Icons.Filled.Refresh)
@@ -174,4 +187,28 @@ fun errorText(error: AppError?): String = when (error) {
     is AppError.NotRegistered -> stringResource(R.string.not_registered)
     is AppError.Server -> stringResource(R.string.error_generic, error.message ?: error.code)
     null -> stringResource(R.string.error_generic, "")
+}
+
+@Composable
+private fun LevelButtons(seg: `in`.kisancoldlink.app.domain.model.Segment?, onLevel: (LevelAction) -> Unit) {
+    val options = buildList {
+        when (seg?.level) {
+            1 -> {
+                seg.focusMarket?.let { add(Triple("1", stringResource(R.string.level_focus, it), LevelAction.FOCUS)) }
+                if (seg.marketCount > 1) add(Triple("2", stringResource(R.string.level_all), LevelAction.ALL))
+            }
+            2 -> if (seg.marketCount > 1) add(Triple("2", stringResource(R.string.level_all), LevelAction.ALL))
+            3 -> if (seg.nextOffset != null) add(Triple("1", stringResource(R.string.level_next), LevelAction.NEXT))
+        }
+        add(Triple("3", stringResource(R.string.level_finish), LevelAction.FINISH))
+    }
+    options.chunked(2).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            row.forEach { (num, label, action) ->
+                NumberOptionButton(num, label, { onLevel(action) }, enabled = true, primary = action != LevelAction.FINISH,
+                    modifier = Modifier.weight(1f).testTag("level_${action.name.lowercase()}"))
+            }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
 }

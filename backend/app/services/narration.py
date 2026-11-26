@@ -112,3 +112,46 @@ def narrate(template: str, lang: Language, forbidden: list[str]) -> dict[str, An
               if reason else {"script": out, "narration": "bedrock", "note": model_id})
     path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     return result
+
+
+TRANSLATE_VERSION = "raithanna-translate-v1"
+_LANG_NAMES = {"kn": "Kannada", "hi": "Hindi"}
+
+
+def translate(text: str, target: str) -> dict[str, Any]:
+    """English Raithanna text -> Kannada or Hindi (ADR-040). Numbers must survive unchanged, else English is kept.
+
+    Translation only: every figure was produced by the backend. Cached by text hash, so each text is translated once.
+    """
+    model_id = get_settings().bedrock_model_id.strip()
+    if target not in _LANG_NAMES or not model_id:
+        return {"script": text, "translated": False, "note": "translation not configured"}
+    key = hashlib.sha256(json.dumps([TRANSLATE_VERSION, model_id, target, text]).encode()).hexdigest()
+    path = _cache(key)
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    system = (
+        f"Translate this message from Raithanna, a friendly village advisor, into natural spoken {_LANG_NAMES[target]} for a "
+        "farmer. Keep the farmer's form of address 'Babai' and the name 'Raithanna' (transliterated). Keep every number "
+        "exactly as written with Western digits and the same commas; keep mandi names as written. Do not add or remove "
+        "information. Reply with only a JSON object: {\"script\": \"<translation>\"}."
+    )
+    try:
+        import boto3
+        from botocore.config import Config
+
+        s = get_settings()
+        client = boto3.client("bedrock-runtime", region_name=s.aws_region,
+                              config=Config(read_timeout=s.bedrock_timeout_seconds, retries={"max_attempts": 2}))
+        resp = client.converse(modelId=model_id, system=[{"text": system}],
+                               messages=[{"role": "user", "content": [{"text": text}]}], inferenceConfig={"maxTokens": 4000})
+        out = _parse("".join(b.get("text", "") for b in resp["output"]["message"]["content"])).script.strip()
+    except Exception as exc:  # network, credentials, bad JSON: English is still correct
+        log.warning("Translation to %s failed: %s", target, type(exc).__name__)
+        return {"script": text, "translated": False, "note": f"translation unavailable: {type(exc).__name__}"}
+    if numbers(out) != numbers(text):
+        result = {"script": text, "translated": False, "note": "translation rejected: numbers changed"}
+    else:
+        result = {"script": out, "translated": True, "note": model_id}
+    path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    return result

@@ -44,13 +44,13 @@ class OnboardingViewModel @Inject constructor(private val sessions: SessionRepos
 }
 
 @Composable
-fun WelcomeScreen(onContinue: () -> Unit, viewModel: OnboardingViewModel = hiltViewModel()) {
+fun WelcomeScreen(onContinue: () -> Unit, onAdmin: () -> Unit = {}, viewModel: OnboardingViewModel = hiltViewModel()) {
     val language by viewModel.language.collectAsStateWithLifecycle()
-    WelcomeContent(language, viewModel::choose) { viewModel.finish(onContinue) }
+    WelcomeContent(language, viewModel::choose, { viewModel.finish(onContinue) }, { viewModel.finish(onAdmin) })
 }
 
 @Composable
-fun WelcomeContent(language: AppLanguage, onChoose: (AppLanguage) -> Unit, onContinue: () -> Unit) {
+fun WelcomeContent(language: AppLanguage, onChoose: (AppLanguage) -> Unit, onContinue: () -> Unit, onAdmin: () -> Unit = {}) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -62,15 +62,31 @@ fun WelcomeContent(language: AppLanguage, onChoose: (AppLanguage) -> Unit, onCon
             color = KclColors.ForestDeep, textAlign = TextAlign.Center, modifier = Modifier.testTag("welcome_heading"))
         Text(stringResource(R.string.welcome_body), style = MaterialTheme.typography.bodyLarge, color = KclColors.Muted, textAlign = TextAlign.Center)
         Text(stringResource(R.string.choose_language), style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LanguageButton(stringResource(R.string.language_telugu), language == AppLanguage.TELUGU, Modifier.weight(1f).testTag("lang_te")) { onChoose(AppLanguage.TELUGU) }
-            LanguageButton(stringResource(R.string.language_english), language == AppLanguage.ENGLISH, Modifier.weight(1f).testTag("lang_en")) { onChoose(AppLanguage.ENGLISH) }
-        }
-        BigButton(stringResource(R.string.continue_label), onContinue, modifier = Modifier.testTag("continue"))
+        LanguagePicker(language, onChoose)
+        BigButton(stringResource(R.string.role_farmer), onContinue, modifier = Modifier.testTag("continue"))
+        SecondaryButton(stringResource(R.string.role_admin), onAdmin, modifier = Modifier.testTag("role_admin"))
     }
 }
 
 @Composable
 fun LanguageButton(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     if (selected) BigButton(label, onClick, modifier) else SecondaryButton(label, onClick, modifier)
+}
+
+/** Telugu, English, Kannada, Hindi (ADR-040), two per row. */
+@Composable
+fun LanguagePicker(language: AppLanguage, onChoose: (AppLanguage) -> Unit) {
+    val labels = mapOf(
+        AppLanguage.TELUGU to R.string.language_telugu, AppLanguage.ENGLISH to R.string.language_english,
+        AppLanguage.KANNADA to R.string.language_kannada, AppLanguage.HINDI to R.string.language_hindi,
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        AppLanguage.entries.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { l ->
+                    LanguageButton(stringResource(labels.getValue(l)), language == l, Modifier.weight(1f).testTag("lang_${l.code}")) { onChoose(l) }
+                }
+            }
+        }
+    }
 }

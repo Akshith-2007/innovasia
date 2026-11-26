@@ -3,6 +3,10 @@ package `in`.kisancoldlink.app.data.repository
 import `in`.kisancoldlink.app.core.networking.AppError
 import `in`.kisancoldlink.app.core.networking.apiCall
 import `in`.kisancoldlink.app.data.dto.AdvisoryRequestDto
+import `in`.kisancoldlink.app.data.dto.AlertUpdateDto
+import `in`.kisancoldlink.app.domain.model.AlertStatus
+import `in`.kisancoldlink.app.domain.model.CallAlert
+import `in`.kisancoldlink.app.domain.repository.AlertRepository
 import `in`.kisancoldlink.app.data.dto.IdentifyRequestDto
 import `in`.kisancoldlink.app.data.local.CachedReport
 import `in`.kisancoldlink.app.data.local.LocalFiles
@@ -79,8 +83,9 @@ class RemoteAdvisoryRepository @Inject constructor(
     private val clock: Clock,
 ) : AdvisoryRepository {
 
-    override suspend fun prepare(session: LotSession, stage: AdvisoryStage, language: AppLanguage): Result<Advisory> =
-        apiCall { api.advisory(session.lotId, AdvisoryRequestDto(stage.code, language.code), session.token).data }.map { dto ->
+    override suspend fun prepare(session: LotSession, stage: AdvisoryStage, language: AppLanguage,
+                                 market: String?, offset: Int): Result<Advisory> =
+        apiCall { api.advisory(session.lotId, AdvisoryRequestDto(stage.code, language.code, market = market, offset = offset), session.token).data }.map { dto ->
             var problem = dto.ttsError?.let { it.message.ifBlank { it.code } }
             val file = dto.audio?.let { audio ->
                 val existing = files.audioFile(audio.key)
@@ -90,7 +95,8 @@ class RemoteAdvisoryRepository @Inject constructor(
                     onFailure = { null },
                 ).also { if (it == null) problem = "audio download failed" }
             }
-            val advisory = Advisory(stage, language, dto.script, file, problem, dto.narration == "bedrock")
+            val seg = dto.segment?.let { `in`.kisancoldlink.app.domain.model.Segment(it.level, it.focusMarket, it.nextOffset, it.marketCount) }
+            val advisory = Advisory(stage, language, dto.script, file, problem, dto.narration == "bedrock", seg)
             if (stage == AdvisoryStage.REPORT) {
                 files.saveReport(session.lotId, language.code,
                     CachedReport(clock.now(), dto.script, dto.audio?.key?.takeIf { file != null }, advisory.aiNarrated))
@@ -103,4 +109,21 @@ class RemoteAdvisoryRepository @Inject constructor(
             val file = r.audioKey?.let { files.audioFile(it) }?.takeIf { it.exists() }
             Advisory(AdvisoryStage.REPORT, language, r.script, file, if (file == null) "saved audio missing" else null, r.aiNarrated)
         }
+}
+
+class RemoteAlertRepository @Inject constructor(private val api: KisanApi) : AlertRepository {
+    override suspend fun current(session: LotSession): Result<CallAlert?> =
+        apiCall { api.alert(session.lotId, session.token).data.alert?.let { CallAlert(it.id, AlertStatus.fromCode(it.status)) } }
+
+    override suspend fun report(session: LotSession, alertId: String, status: AlertStatus): Result<Unit> =
+        apiCall { api.updateAlert(session.lotId, alertId, AlertUpdateDto(status.code), session.token); Unit }
+}
+
+class RemoteStorageRepository @Inject constructor(private val api: KisanApi) : `in`.kisancoldlink.app.domain.repository.StorageRepository {
+    override suspend fun login(password: String): Result<Unit> = apiCall { api.deviceStatus(password); Unit }
+    override suspend fun status(password: String) = apiCall { api.deviceStatus(password).data.toDomain() }
+    override suspend fun alerts(password: String) = apiCall { api.deviceAlerts(password).data.active.mapNotNull { it.toDomain() } }
+    override suspend fun acknowledge(password: String, alertId: String) = apiCall { api.ackDeviceAlert(alertId, password); Unit }
+    override suspend fun setPump(password: String, on: Boolean) =
+        apiCall { api.deviceControl(`in`.kisancoldlink.app.data.dto.PumpControlDto(on), password); Unit }
 }

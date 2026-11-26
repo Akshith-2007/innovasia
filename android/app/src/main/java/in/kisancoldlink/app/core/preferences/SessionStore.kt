@@ -33,6 +33,7 @@ class SessionStore @Inject constructor(@ApplicationContext private val context: 
         val reminderOn = booleanPreferencesKey("reminder_on")
         val reminderHour = intPreferencesKey("reminder_hour")
         val reminderMinute = intPreferencesKey("reminder_minute")
+        val adminPassword = stringPreferencesKey("admin_password")
     }
 
     private val prefs: Flow<Preferences> get() = context.dataStore.data
@@ -47,6 +48,23 @@ class SessionStore @Inject constructor(@ApplicationContext private val context: 
     }
     override val reminder: Flow<ReminderSettings> = prefs.map {
         ReminderSettings(it[K.reminderOn] == true, it[K.reminderHour] ?: 7, it[K.reminderMinute] ?: 0)
+    }
+
+    override val adminPassword: Flow<String?> = prefs.map { it[K.adminPassword]?.takeIf(String::isNotBlank) }
+    override val role: Flow<`in`.kisancoldlink.app.domain.model.Role?> = prefs.map {
+        when {
+            !it[K.adminPassword].isNullOrBlank() -> `in`.kisancoldlink.app.domain.model.Role.STORAGE_ADMIN
+            !it[K.lotId].isNullOrBlank() -> `in`.kisancoldlink.app.domain.model.Role.FARMER
+            else -> null
+        }
+    }
+
+    override suspend fun saveAdmin(password: String) {
+        context.dataStore.edit { it[K.adminPassword] = password }
+    }
+
+    override suspend fun clearAdmin() {
+        context.dataStore.edit { it.remove(K.adminPassword) }
     }
 
     override suspend fun setLanguage(language: AppLanguage) {

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from app.core.config import get_settings
 from app.core.exceptions import AppError, NotConfiguredError
 from app.schemas.common import Envelope
-from app.services import device_service
+from app.services import device_alerts, device_service
 
 router = APIRouter(tags=["cold storage device"])
 MAX_POINTS = 1500
@@ -41,6 +41,7 @@ class Telemetry(BaseModel):
     coil_temp_c: float | None = Field(None, ge=-55, le=125, description="DS18B20 coil / heat-sink water temperature")
     pump_on: bool = Field(description="Pump state the device actually has")
     uptime_s: int | None = Field(None, ge=0)
+    failsafe_s: int | None = Field(None, ge=0, description="Seconds the device just ran its own fail-safe cycle (ADR-034)")
 
 
 class AutoLimits(BaseModel):
@@ -95,3 +96,14 @@ def admin_control(change: Control):
     payload = change.model_dump(exclude_none=True)
     device_service.update_control(payload)
     return Envelope(data=device_service.status())
+
+
+@router.get("/admin/device/alerts", response_model=Envelope[dict], dependencies=[Depends(require_admin)])
+def admin_alerts():
+    """Open critical alerts and recent history (ADR-034). Polled by the storage-admin app."""
+    return Envelope(data=device_alerts.list_alerts(device_service.load_state()))
+
+
+@router.post("/admin/device/alerts/{alert_id}/ack", response_model=Envelope[dict], dependencies=[Depends(require_admin)])
+def admin_ack(alert_id: str):
+    return Envelope(data=device_alerts.acknowledge(alert_id))

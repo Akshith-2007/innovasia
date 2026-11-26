@@ -19,6 +19,11 @@ interface SessionRepository {
     val onboarded: Flow<Boolean>
     val session: Flow<LotSession?>
     val reminder: Flow<ReminderSettings>
+    val role: Flow<`in`.kisancoldlink.app.domain.model.Role?>
+    /** Storage-admin password, kept on this phone only (demo; ADR-034). */
+    val adminPassword: Flow<String?>
+    suspend fun saveAdmin(password: String)
+    suspend fun clearAdmin()
     suspend fun setLanguage(language: AppLanguage)
     suspend fun setOnboarded()
     suspend fun saveSession(session: LotSession)
@@ -35,7 +40,23 @@ interface LotRepository {
 }
 
 interface AdvisoryRepository {
-    suspend fun prepare(session: LotSession, stage: AdvisoryStage, language: AppLanguage): Result<Advisory>
+    suspend fun prepare(session: LotSession, stage: AdvisoryStage, language: AppLanguage,
+                        market: String? = null, offset: Int = 0): Result<Advisory>
     /** The last report that was prepared successfully, for replay without network. */
     suspend fun lastReport(session: LotSession, language: AppLanguage): Advisory?
+}
+
+/** Raithanna call alerts the admin sends from the portal (ADR-033). */
+interface AlertRepository {
+    suspend fun current(session: LotSession): Result<`in`.kisancoldlink.app.domain.model.CallAlert?>
+    suspend fun report(session: LotSession, alertId: String, status: `in`.kisancoldlink.app.domain.model.AlertStatus): Result<Unit>
+}
+
+/** Cold-storage admin data (ESP32 chamber) through the existing /admin/device endpoints (ADR-024/034). */
+interface StorageRepository {
+    suspend fun login(password: String): Result<Unit>
+    suspend fun status(password: String): Result<`in`.kisancoldlink.app.domain.model.StorageStatus>
+    suspend fun alerts(password: String): Result<List<`in`.kisancoldlink.app.domain.model.StorageAlert>>
+    suspend fun acknowledge(password: String, alertId: String): Result<Unit>
+    suspend fun setPump(password: String, on: Boolean): Result<Unit>
 }

@@ -1,0 +1,230 @@
+[
+  {
+    "id": "c72f796fe6b3",
+    "kind": "chamber_hot",
+    "status": "open",
+    "created_at": "2026-11-12T19:57:45.621284+00:00",
+    "acknowledged_at": null,
+    "cleared_at": "2026-11-12T20:03:13.043916+00:00",
+    "values": {
+      "chamber_temp_c": 25.8,
+      "coil_temp_c": 26.81,
+      "pump_on": false,
+      "upper_c": 25.0
+    }
+  },
+  {
+    "id": "ad4b00de353b",
+    "kind": "failsafe",
+    "status": "acknowledged",
+    "created_at": "2026-11-12T19:59:55.192333+00:00",
+    "acknowledged_at": "2026-11-12T20:03:19.177516+00:00",
+    "cleared_at": null,
+    "values": {
+      "failsafe_seconds": 12
+    }
+  },
+  {
+    "id": "a1c8bc0baa07",
+    "kind": "offline",
+    "status": "acknowledged",
+    "created_at": "2026-11-12T20:03:13.043916+00:00",
+    "acknowledged_at": "2026-11-12T20:03:17.520670+00:00",
+    "cleared_at": "2026-11-12T20:04:14.965525+00:00",
+    "values": {
+      "chamber_temp_c": 25.8,
+      "coil_temp_c": 26.81,
+      "pump_on": false,
+      "upper_c": 25.0,
+      "seconds_since_seen": 149
+    }
+  },
+  {
+    "id": "1a17488fb552",
+    "kind": "chamber_hot",
+    "status": "acknowledged",
+    "created_at": "2026-11-12T20:04:14.965525+00:00",
+    "acknowledged_at": "2026-11-12T20:04:36.982138+00:00",
+    "cleared_at": "2026-11-13T04:41:33.465681+00:00",
+    "values": {
+      "chamber_temp_c": 25.9,
+      "coil_temp_c": 26.81,
+      "pump_on": false,
+      "upper_c": 25.0
+    }
+  },
+  {
+    "id": "f2295910e240",
+    "kind": "cooling_fault",
+    "status": "acknowledged",
+    "created_at": "2026-11-12T20:04:19.985294+00:00",
+    "acknowledged_at": "2026-11-12T20:04:38.004603+00:00",
+    "cleared_at": "2026-11-12T20:04:39.961085+00:00",
+    "values": {
+      "chamber_temp_c": 25.4,
+      "coil_temp_c": 26.81,
+      "pump_on": true,
+      "upper_c": 25.0
+    }
+  },
+  {
+    "id": "bd0816e24835",
+    "kind": "cooling_fault",
+    "status": "open",
+    "created_at": "2026-11-13T05:41:27.036465+00:00",
+    "acknowledged_at": null,
+    "cleared_at": "2026-11-13T05:41:32.047282+00:00",
+    "values": {
+      "chamber_temp_c": 23.2,
+      "coil_temp_c": 25.62,
+      "pump_on": true,
+      "upper_c": 25.0
+    }
+  },
+  {
+    "id": "b75fe44b0a25",
+    "kind": "cooling_fault",
+    "status": "open",
+    "created_at": "2026-11-13T05:41:47.096131+00:00",
+    "acknowledged_at": null,
+    "cleared_at": "2026-11-13T05:41:57.086453+00:00",
+    "values": {
+      "chamber_temp_c": 23.3,
+      "coil_temp_c": 25.62,
+      "pump_on": true,
+      "upper_c": 25.0
+    }
+  },
+  {
+    "id": "2fa8776a3ca4",
+    "kind": "offline",
+    "status": "acknowledged",
+    "created_at": "2026-11-13T06:12:28.568975+00:00",
+    "acknowledged_at": "2026-11-13T06:12:33.957011+00:00",
+    "cleared_at": "2026-11-13T07:15:57.577534+00:00",
+    "values": {
+      "chamber_temp_c": 23.2,
+      "coil_temp_c": 25.5,
+      "pump_on": false,
+      "upper_c": 25.0,
+      "seconds_since_seen": 1831
+    }
+  },
+  {
+    "id": "04586b4c9e17",
+    "kind": "offline",
+    "status": "acknowledged",
+    "created_at": "2026-11-13T07:29:10.600263+00:00",
+    "acknowledged_at": "2026-11-13T07:29:15.358693+00:00",
+    "cleared_at": "2026-11-13T07:29:15.168605+00:00",
+    "values": {
+      "chamber_temp_c": 23.8,
+      "coil_temp_c": 17.06,
+      "pump_on": true,
+      "upper_c": 25.0,
+      "seconds_since_seen": 67
+    }
+  },
+  {
+    "id": "811d5a1b0d0c",
+    "kind": "chamber_hot",
+    "status": "acknowledged",
+    "created_at": "2026-11-13T07:35:20.178436+00:00",
+    "acknowledged_at": "2026-11-13T07:35:34.544692+00:00",
+    "cleared_at": "2026-11-13T07:38:33.707922+00:00",
+    "values": {
+      "chamber_temp_c": 27.0,
+      "coil_temp_c": 17.06,
+      "pump_on": false,
+      "upper_c": 25.0
+    }
+  },
+  {
+    "id": "aaf657abf615",
+    "kind": "offline",
+    "status": "acknowledged",
+    "created_at": "2026-11-13T07:38:33.707922+00:00",
+    "acknowledged_at": "2026-11-13T07:38:42.249765+00:00",
+    "cleared_at": "2026-11-13T08:44:44.279282+00:00",
+    "values": {
+      "chamber_temp_c": 27.0,
+      "coil_temp_c": 17.06,
+      "pump_on": false,
+      "upper_c": 25.0,
+      "seconds_since_seen": 121
+    }
+  },
+  {
+    "id": "51400653989e",
+    "kind": "chamber_hot",
+    "status": "open",
+    "created_at": "2026-11-13T08:44:44.279282+00:00",
+    "acknowledged_at": null,
+    "cleared_at": "2026-11-13T08:44:59.261336+00:00",
+    "values": {
+      "chamber_temp_c": 25.1,
+      "coil_temp_c": 19.56,
+      "pump_on": false,
+      "upper_c": 25.0
+    }
+  },
+  {
+    "id": "e1cb595adbf2",
+    "kind": "failsafe",
+    "status": "acknowledged",
+    "created_at": "2026-11-13T08:44:49.247954+00:00",
+    "acknowledged_at": "2026-11-13T08:44:56.575243+00:00",
+    "cleared_at": null,
+    "values": {
+      "failsafe_seconds": 114
+    }
+  },
+  {
+    "id": "df002f1140d1",
+    "kind": "failsafe",
+    "status": "acknowledged",
+    "created_at": "2026-11-13T08:49:52.331844+00:00",
+    "acknowledged_at": "2026-11-13T08:55:10.033575+00:00",
+    "cleared_at": null,
+    "values": {
+      "failsafe_seconds": 15
+    }
+  },
+  {
+    "id": "9e94fa6e0ae2",
+    "kind": "offline",
+    "status": "acknowledged",
+    "created_at": "2026-11-13T09:19:21.901002+00:00",
+    "acknowledged_at": "2026-11-13T09:19:27.949568+00:00",
+    "cleared_at": "2026-11-13T09:28:39.111754+00:00",
+    "values": {
+      "chamber_temp_c": 23.8,
+      "coil_temp_c": 22.69,
+      "pump_on": false,
+      "upper_c": 25.0,
+      "seconds_since_seen": 75
+    }
+  },
+  {
+    "id": "23fd72e28cff",
+    "kind": "failsafe",
+    "status": "open",
+    "created_at": "2026-11-13T09:34:47.384342+00:00",
+    "acknowledged_at": null,
+    "cleared_at": null,
+    "values": {
+      "failsafe_seconds": 10
+    }
+  },
+  {
+    "id": "6d36ea9d78ef",
+    "kind": "failsafe",
+    "status": "open",
+    "created_at": "2026-11-13T09:43:17.719622+00:00",
+    "acknowledged_at": null,
+    "cleared_at": null,
+    "values": {
+      "failsafe_seconds": 11
+    }
+  }
+]

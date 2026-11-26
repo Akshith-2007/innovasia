@@ -64,7 +64,8 @@ Debug builds allow plain HTTP (`src/debug/res/xml/network_security_config.xml`);
 MOBILE_LINK_SECRET=<random hex>      # required; signs the per-lot farmer tokens. Empty = mobile API off.
 AWS_REGION=us-east-1                 # optional Bedrock narration
 BEDROCK_MODEL_ID=us.anthropic.claude-haiku-5-5
-AZURE_SPEECH_KEY=<key>               # optional; without it the app shows text and no audio
+TTS_PROVIDER=auto                    # Azure if the key below is set, else free Edge voices (ADR-031)
+AZURE_SPEECH_KEY=<key>               # optional; set it and audio switches to Azure automatically
 AZURE_SPEECH_REGION=<region>         # e.g. centralindia
 AZURE_VOICE_TE=te-IN-MohanNeural     # or te-IN-ShrutiNeural
 AZURE_VOICE_EN=en-IN-PrabhatNeural   # or en-IN-NeerjaNeural
@@ -86,6 +87,12 @@ aws bedrock list-inference-profiles --query "inferenceProfileSummaries[?contains
 Model choice was tested on 2026-11-12 in us-east-1: Amazon Nova Micro and Nova Lite mistranslated crop words
 in Telugu, Claude Haiku 5.5 did not. Leave `BEDROCK_MODEL_ID` empty to use the deterministic template only.
 Rewordings are cached per template, so an unchanged report never calls Bedrock twice.
+
+### Voices: Edge (free, demo) or Azure (recommended)
+
+With no Azure key the backend uses the free **edge-tts** voices (same Microsoft neural voices, no key). It is
+unofficial, has no guarantees and may stop working; when it fails the app shows the text and offers retry.
+Put `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` in `backend/.env`, restart, and audio uses Azure instead.
 
 ### Azure Speech
 
@@ -118,6 +125,15 @@ server, cached under `backend/data/advisory/audio/`, and downloaded by the app; 
 - If TTS is unavailable, the call continues with the text on screen and a "try audio again" button.
 - The last lot view and last report (text + audio) are saved on the phone. When the server can't be reached,
   saved data is shown with its date and labelled saved; stored prices are never shown as live.
+
+## Raithanna alerts (admin → phone, ADR-033)
+
+In the admin portal, **Send Raithanna alert** on a farmer's lot makes that farmer's phone ring like an incoming
+call within about 10 seconds. The app keeps a small always-on service ("Ready for calls from Raithanna") that
+polls the backend while a lot is selected, restarts after reboot, and stops on sign-out. **Answer** opens the
+Raithanna call; **Decline** goes home; unanswered alerts expire after 60 minutes. The portal shows
+pending / ringing / answered / declined. Allow notifications, and on phones with aggressive battery savers
+exempt the app from battery optimisation so the service is not stopped.
 
 ## Daily reminder
 
@@ -155,7 +171,7 @@ dashboard, call options, report actions, audio-unavailable and network errors) i
 
 - Identification is not verification: anyone who knows a farmer's registered name and number can open that lot.
 - No on-device or emulator run was done while building this; tests run on the JVM (Robolectric).
-- Azure Speech was not exercised (no key configured); the app's no-audio path was.
+- Azure Speech was not exercised (no key configured); Edge TTS was (real Telugu MP3 generated).
 - Backend reasons ("not enough history") and the assumptions list are English in both languages.
 - Road distances are whatever the admin typed (ADR-026); the forecast data ends where the stored history ends.
 - Plain HTTP on the development network; put the backend behind HTTPS before real use.

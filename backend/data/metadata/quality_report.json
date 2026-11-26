@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-11-12T05:18:56+00:00",
+  "generated_at": "2026-11-13T05:29:21+00:00",
   "market_prices": {
-    "input_records": 1498053,
-    "output_records": 1493378,
+    "input_records": 1499848,
+    "output_records": 1495342,
     "excluded": {
       "missing_or_unparseable_arrival_date": 0,
       "missing_state": 0,
@@ -12,27 +12,27 @@
       "non_positive_modal_price": 0,
       "arrival_date_in_future": 0
     },
-    "exact_duplicates_removed": 4230,
-    "conflicting_duplicate_groups_resolved_latest_retrieval": 445,
+    "exact_duplicates_removed": 4056,
+    "conflicting_duplicate_groups_resolved_latest_retrieval": 450,
     "flags": {
       "missing_min_price": 0,
       "missing_max_price": 0,
       "negative_min_or_max": 0,
-      "min_greater_than_max": 228,
-      "modal_outside_min_max": 2830,
-      "possible_unit_error": 1572
+      "min_greater_than_max": 227,
+      "modal_outside_min_max": 2831,
+      "possible_unit_error": 1606
     },
     "observation_date_range": [
       "2022-01-01",
-      "2026-11-12"
+      "2026-11-13"
     ],
     "states": 3,
     "markets": 1014,
-    "commodities": 260,
-    "series": 19885,
+    "commodities": 261,
+    "series": 19919,
     "rows_by_source_kind": {
       "third_party_mirror": 1198754,
-      "official": 294624
+      "official": 296588
     },
     "unknown_commodity_names": [],
     "markets_in_multiple_districts": [
@@ -288,7 +288,115 @@
       }
     ],
     "runs": {
-      "20261111T190836Z_2022": {
+      "20261113T045008Z_history-telangana-2026-11-12-2026-11-13": {
+        "resource_id": "35985678-0d79-46b4-9ed6-6f13308a1d24",
+        "source_kind": "official",
+        "fields": [
+          "arrival_date",
+          "commodity",
+          "commodity_code",
+          "district",
+          "grade",
+          "market",
+          "max_price",
+          "min_price",
+          "modal_price",
+          "state",
+          "variety"
+        ],
+        "missing_canonical_fields": [],
+        "complete": true,
+        "total_reported_by_api": 0,
+        "record_count": 486,
+        "rows_in_scope": 486
+      },
+      "20261113T045009Z_current-telangana": {
+        "resource_id": "9ef84268-d588-465a-a308-a864a43d0070",
+        "source_kind": "official",
+        "fields": [
+          "arrival_date",
+          "commodity",
+          "district",
+          "grade",
+          "market",
+          "max_price",
+          "min_price",
+          "modal_price",
+          "state",
+          "variety"
+        ],
+        "missing_canonical_fields": [],
+        "complete": true,
+        "total_reported_by_api": 25,
+        "record_count": 25,
+        "rows_in_scope": 25
+      },
+      "20261113T045011Z_history-andhra-pradesh-2026-11-12-2026-11-13": {
+        "resource_id": "35985678-0d79-46b4-9ed6-6f13308a1d24",
+        "source_kind": "official",
+        "fields": [
+          "arrival_date",
+          "commodity",
+          "commodity_code",
+          "district",
+          "grade",
+          "market",
+          "max_price",
+          "min_price",
+          "modal_price",
+          "state",
+          "variety"
+        ],
+        "missing_canonical_fields": [],
+        "complete": true,
+        "total_reported_by_api": 1,
+        "record_count": 293,
+        "rows_in_scope": 293
+      },
+      "20261113T045013Z_current-andhra-pradesh": {
+        "resource_id": "9ef84268-d588-465a-a308-a864a43d0070",
+        "source_kind": "official",
+        "fields": [
+          "arrival_date",
+          "commodity",
+          "district",
+          "grade",
+          "market",
+          "max_price",
+          "min_price",
+          "modal_price",
+          "state",
+          "variety"
+        ],
+        "missing_canonical_fields": [],
+        "complete": true,
+        "total_reported_by_api": 131,
+        "record_count": 131,
+        "rows_in_scope": 66
+      },
+      "20261113T045014Z_history-karnataka-2026-11-12-2026-11-13": {
+        "resource_id": "35985678-0d79-46b4-9ed6-6f13308a1d24",
+        "source_kind": "official",
+        "fields": [
+          "arrival_date",
+          "commodity",
+          "commodity_code",
+          "district",
+          "grade",
+          "market",
+          "max_price",
+          "min_price",
+          "modal_price",
+          "state",
+          "variety"
+        ],
+        "missing_canonical_fields": [],
+        "complete": true,
+        "total_reported_by_api": 0,
+        "record_count": 505,
+        "rows_in_scope": 505
+      },
+      "20261113T045103Z_2022": {
         "resource_id": "kaggle:khandelwalmanas/daily-commodity-prices-india",
         "source_kind": "third_party_mirror",
         "fields": [
@@ -310,7 +418,7 @@
         "record_count": 4476890,
         "rows_in_scope": 357465
       },
-      "20261111T190837Z_2023": {
+      "20261113T045111Z_2023": {
         "resource_id": "kaggle:khandelwalmanas/daily-commodity-prices-india",
         "source_kind": "third_party_mirror",
         "fields": [
@@ -332,7 +440,7 @@
         "record_count": 4415690,
         "rows_in_scope": 345563
       },
-      "20261111T190837Z_2024": {
+      "20261113T045119Z_2024": {
         "resource_id": "kaggle:khandelwalmanas/daily-commodity-prices-india",
         "source_kind": "third_party_mirror",
         "fields": [
@@ -354,7 +462,7 @@
         "record_count": 5544500,
         "rows_in_scope": 280983
       },
-      "20261111T190837Z_2025": {
+      "20261113T045128Z_2025": {
         "resource_id": "kaggle:khandelwalmanas/daily-commodity-prices-india",
         "source_kind": "third_party_mirror",
         "fields": [
@@ -376,7 +484,7 @@
         "record_count": 5819482,
         "rows_in_scope": 192154
       },
-      "20261111T190837Z_2026": {
+      "20261113T045133Z_2026": {
         "resource_id": "kaggle:khandelwalmanas/daily-commodity-prices-india",
         "source_kind": "third_party_mirror",
         "fields": [
@@ -398,7 +506,7 @@
         "record_count": 593539,
         "rows_in_scope": 22611
       },
-      "20261112T045026Z_history-telangana-2026-04-21-2026-11-12": {
+      "20261113T045133Z_history-telangana-2026-04-21-2026-11-11": {
         "resource_id": "35985678-0d79-46b4-9ed6-6f13308a1d24",
         "source_kind": "official",
         "fields": [
@@ -416,11 +524,11 @@
         ],
         "missing_canonical_fields": [],
         "complete": true,
-        "total_reported_by_api": 0,
-        "record_count": 90631,
-        "rows_in_scope": 90631
+        "total_reported_by_api": 497,
+        "record_count": 90685,
+        "rows_in_scope": 90685
       },
-      "20261112T045828Z_history-andhra-pradesh-2026-04-21-2026-11-12": {
+      "20261113T050041Z_history-andhra-pradesh-2026-04-21-2026-11-11": {
         "resource_id": "35985678-0d79-46b4-9ed6-6f13308a1d24",
         "source_kind": "official",
         "fields": [
@@ -438,11 +546,11 @@
         ],
         "missing_canonical_fields": [],
         "complete": true,
-        "total_reported_by_api": 1,
-        "record_count": 38425,
-        "rows_in_scope": 38425
+        "total_reported_by_api": 291,
+        "record_count": 38429,
+        "rows_in_scope": 38429
       },
-      "20261112T050824Z_history-karnataka-2026-04-21-2026-11-12": {
+      "20261113T051006Z_history-karnataka-2026-04-21-2026-11-11": {
         "resource_id": "35985678-0d79-46b4-9ed6-6f13308a1d24",
         "source_kind": "official",
         "fields": [
@@ -460,9 +568,9 @@
         ],
         "missing_canonical_fields": [],
         "complete": true,
-        "total_reported_by_api": 0,
-        "record_count": 170221,
-        "rows_in_scope": 170221
+        "total_reported_by_api": 746,
+        "record_count": 170583,
+        "rows_in_scope": 170583
       }
     },
     "integrity_failures": {},
@@ -515,19 +623,6 @@
         "state": "Telangana",
         "district": "Warangal",
         "market": "Warangal",
-        "commodity": "Brinjal",
-        "variety": "Brinjal",
-        "grade": "FAQ",
-        "observations": "1313",
-        "first": "2022-01-01",
-        "last": "2025-11-05",
-        "span_days": "1405",
-        "density": "0.935"
-      },
-      {
-        "state": "Telangana",
-        "district": "Warangal",
-        "market": "Warangal",
         "commodity": "Cucumbar (Kheera)",
         "variety": "Cucumbar",
         "grade": "FAQ",
@@ -541,8 +636,21 @@
         "state": "Telangana",
         "district": "Warangal",
         "market": "Warangal",
-        "commodity": "Bitter gourd",
-        "variety": "Bitter Gourd",
+        "commodity": "Brinjal",
+        "variety": "Brinjal",
+        "grade": "FAQ",
+        "observations": "1313",
+        "first": "2022-01-01",
+        "last": "2025-11-05",
+        "span_days": "1405",
+        "density": "0.935"
+      },
+      {
+        "state": "Telangana",
+        "district": "Warangal",
+        "market": "Warangal",
+        "commodity": "Cabbage",
+        "variety": "Cabbage",
         "grade": "FAQ",
         "observations": "1310",
         "first": "2022-01-01",
@@ -554,8 +662,8 @@
         "state": "Telangana",
         "district": "Warangal",
         "market": "Warangal",
-        "commodity": "Cabbage",
-        "variety": "Cabbage",
+        "commodity": "Bitter gourd",
+        "variety": "Bitter Gourd",
         "grade": "FAQ",
         "observations": "1310",
         "first": "2022-01-01",
@@ -762,32 +870,6 @@
         "state": "Telangana",
         "district": "Hyderabad",
         "market": "Gudimalkapur",
-        "commodity": "Bottle gourd",
-        "variety": "Bottle Gourd",
-        "grade": "FAQ",
-        "observations": "1262",
-        "first": "2022-01-01",
-        "last": "2025-11-05",
-        "span_days": "1405",
-        "density": "0.898"
-      },
-      {
-        "state": "Telangana",
-        "district": "Hyderabad",
-        "market": "Gudimalkapur",
-        "commodity": "Beetroot",
-        "variety": "Beetroot",
-        "grade": "FAQ",
-        "observations": "1262",
-        "first": "2022-01-01",
-        "last": "2025-11-05",
-        "span_days": "1405",
-        "density": "0.898"
-      },
-      {
-        "state": "Telangana",
-        "district": "Hyderabad",
-        "market": "Gudimalkapur",
         "commodity": "Onion",
         "variety": "1st Sort",
         "grade": "FAQ",
@@ -814,6 +896,32 @@
         "state": "Telangana",
         "district": "Hyderabad",
         "market": "Gudimalkapur",
+        "commodity": "Bottle gourd",
+        "variety": "Bottle Gourd",
+        "grade": "FAQ",
+        "observations": "1262",
+        "first": "2022-01-01",
+        "last": "2025-11-05",
+        "span_days": "1405",
+        "density": "0.898"
+      },
+      {
+        "state": "Telangana",
+        "district": "Hyderabad",
+        "market": "Gudimalkapur",
+        "commodity": "Beetroot",
+        "variety": "Beetroot",
+        "grade": "FAQ",
+        "observations": "1262",
+        "first": "2022-01-01",
+        "last": "2025-11-05",
+        "span_days": "1405",
+        "density": "0.898"
+      },
+      {
+        "state": "Telangana",
+        "district": "Hyderabad",
+        "market": "Gudimalkapur",
         "commodity": "Field Pea",
         "variety": "Field Pea",
         "grade": "FAQ",
@@ -827,8 +935,8 @@
         "state": "Telangana",
         "district": "Hyderabad",
         "market": "Gudimalkapur",
-        "commodity": "Cauliflower",
-        "variety": "African Sarson",
+        "commodity": "French Beans (Frasbean)",
+        "variety": "French Beans (Frasbean)",
         "grade": "FAQ",
         "observations": "1260",
         "first": "2022-01-01",
@@ -840,8 +948,8 @@
         "state": "Telangana",
         "district": "Hyderabad",
         "market": "Gudimalkapur",
-        "commodity": "French Beans (Frasbean)",
-        "variety": "French Beans (Frasbean)",
+        "commodity": "Cauliflower",
+        "variety": "African Sarson",
         "grade": "FAQ",
         "observations": "1260",
         "first": "2022-01-01",
@@ -863,5 +971,24 @@
         "density": "0.936"
       }
     ]
+  },
+  "crop_production": {
+    "input_records": 36399,
+    "integrity_failures": {},
+    "exact_duplicates_removed": 0,
+    "output_records": 36399,
+    "excluded": {
+      "missing_year": 0,
+      "negative_area_or_production": 0
+    },
+    "missing_production_values_kept_as_null": 168,
+    "missing_area_values_kept_as_null": 0,
+    "year_range": [
+      1997,
+      2014
+    ],
+    "states": 3,
+    "districts": 53,
+    "crops": 78
   }
 }

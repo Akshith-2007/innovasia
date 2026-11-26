@@ -174,10 +174,11 @@ the mandi and selling time that pays the most. Mandis without enough history sho
 addressed as Babai (బాబాయ్), and speaks a Telugu or English report built from the farmer's admin-created lot:
 prices, each mandi's distance and transport cost, net money, and selling now versus storing. The farmer answers
 with on-screen 1 / 2 buttons (no microphone). All figures come from the backend; optional AWS Bedrock only
-rewords them (number-checked), and optional Azure Speech produces the audio on the server.
+rewords them (number-checked). Audio is made on the server: Azure Speech when its key is set, otherwise
+the free, unofficial Edge TTS voices (demo only, ADR-031).
 
 ```bash
-# backend/.env: MOBILE_LINK_SECRET (required), BEDROCK_MODEL_ID / AZURE_SPEECH_KEY / AZURE_SPEECH_REGION (optional)
+# backend/.env: MOBILE_LINK_SECRET (required); BEDROCK_MODEL_ID, AZURE_SPEECH_KEY + AZURE_SPEECH_REGION (optional)
 cd android && ./gradlew test --console=plain && ./gradlew assembleDebug
 ```
 

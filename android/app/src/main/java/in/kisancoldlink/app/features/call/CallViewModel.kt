@@ -37,6 +37,8 @@ data class CallUiState(
     val paused: Boolean = false,
     val reportHasAudio: Boolean = false,
     val savedReportAvailable: Boolean = false,
+    /** Where the progressive report stopped (ADR-038): level, focus mandi, next chunk. */
+    val segment: `in`.kisancoldlink.app.domain.model.Segment? = null,
 ) {
     val speaking: Boolean get() = phase in CallStateMachine.PLAYING && !paused && durationMs > 0
     val optionsEnabled: Boolean get() = phase == CallPhase.WAITING_FOR_SELECTION
@@ -55,6 +57,7 @@ class CallViewModel @Inject constructor(
     private var session: LotSession? = null
     private var report: Advisory? = null
     private var retryFrom: CallPhase? = null
+    private var lastRequest: Triple<AdvisoryStage, String?, Int> = Triple(AdvisoryStage.REPORT, null, 0)
     private var work: Job? = null
     private var lastCompletion: Int = -1
 
@@ -95,10 +98,11 @@ class CallViewModel @Inject constructor(
         fire(CallEvent.Failed)
     }
 
-    private fun generate(stage: AdvisoryStage) {
+    private fun generate(stage: AdvisoryStage, market: String? = null, offset: Int = 0) {
         val s = session ?: return fail(AppError.Unauthorized("no lot selected"))
+        lastRequest = Triple(stage, market, offset)
         work = viewModelScope.launch {
-            advisories.prepare(s, stage, _state.value.language).fold(
+            advisories.prepare(s, stage, _state.value.language, market, offset).fold(
                 onSuccess = { present(it) },
                 onFailure = {
                     // Saying goodbye must never strand the farmer on an error screen.
@@ -110,15 +114,16 @@ class CallViewModel @Inject constructor(
 
     private fun present(a: Advisory) {
         val hasAudio = a.audioFile != null
-        if (a.stage == AdvisoryStage.REPORT) report = a
+        if (a.stage.isReportLevel) report = a
         _state.update {
             it.copy(script = a.script, aiNarrated = a.aiNarrated, audioProblem = a.audioProblem, error = null,
                 positionMs = 0, durationMs = 0, paused = false,
-                reportHasAudio = if (a.stage == AdvisoryStage.REPORT) hasAudio else it.reportHasAudio)
+                reportHasAudio = if (a.stage.isReportLevel) hasAudio else it.reportHasAudio,
+                segment = if (a.stage.isReportLevel) a.segment else it.segment)
         }
         val event = when (a.stage) {
             AdvisoryStage.GREETING -> CallEvent.GreetingReady(hasAudio)
-            AdvisoryStage.REPORT -> CallEvent.ReportReady(hasAudio)
+            AdvisoryStage.REPORT, AdvisoryStage.MARKET, AdvisoryStage.MARKETS -> CallEvent.ReportReady(hasAudio)
             AdvisoryStage.GOODBYE -> CallEvent.GoodbyeReady(hasAudio)
         }
         if (fire(event) && hasAudio) player.play(a.audioFile!!)
@@ -165,6 +170,31 @@ class CallViewModel @Inject constructor(
         generate(AdvisoryStage.GOODBYE)
     }
 
+    // --- Progressive levels (ADR-038): the buttons after each level -------------------------------------------
+
+    /** Level 2: details of the focus mandi (the recommended one). */
+    fun focusMarket() {
+        val m = _state.value.segment?.focusMarket ?: return
+        if (_state.value.phase != CallPhase.REPORT_COMPLETED) return
+        player.stop()
+        if (fire(CallEvent.Generate)) generate(AdvisoryStage.MARKET, market = m)
+    }
+
+    /** Level 3: all mandis, 3 at a time; continues from where the last chunk stopped. */
+    fun allMarkets(fromStart: Boolean) {
+        if (_state.value.phase != CallPhase.REPORT_COMPLETED) return
+        val offset = if (fromStart) 0 else _state.value.segment?.nextOffset ?: return
+        player.stop()
+        if (fire(CallEvent.Generate)) generate(AdvisoryStage.MARKETS, offset = offset)
+    }
+
+    /** "3 – finish": the polite goodbye, then the call ends. */
+    fun finish() {
+        if (_state.value.phase != CallPhase.REPORT_COMPLETED) return
+        player.stop()
+        if (fire(CallEvent.Press2) && fire(CallEvent.Generate)) generate(AdvisoryStage.GOODBYE)
+    }
+
     fun replay() {
         val file = report?.audioFile ?: return
         _state.update { it.copy(script = report!!.script, positionMs = 0, paused = false) }
@@ -176,7 +206,8 @@ class CallViewModel @Inject constructor(
         val s = session ?: return
         if (_state.value.phase != CallPhase.REPORT_COMPLETED) return
         work = viewModelScope.launch {
-            advisories.prepare(s, AdvisoryStage.REPORT, _state.value.language).onSuccess { a ->
+            val (stage, market, offset) = lastRequest
+            advisories.prepare(s, stage, _state.value.language, market, offset).onSuccess { a ->
                 report = a
                 _state.update { it.copy(audioProblem = a.audioProblem, reportHasAudio = a.audioFile != null) }
                 if (a.audioFile != null) replay()
@@ -192,7 +223,7 @@ class CallViewModel @Inject constructor(
         when (from) {
             CallPhase.LOADING_LOT -> loadLot()
             CallPhase.GENERATING_GREETING -> generate(AdvisoryStage.GREETING)
-            CallPhase.GENERATING_REPORT -> generate(AdvisoryStage.REPORT)
+            CallPhase.GENERATING_REPORT -> lastRequest.let { (st, m, o) -> generate(st, m, o) }
             CallPhase.GENERATING_GOODBYE -> generate(AdvisoryStage.GOODBYE)
             else -> Unit
         }

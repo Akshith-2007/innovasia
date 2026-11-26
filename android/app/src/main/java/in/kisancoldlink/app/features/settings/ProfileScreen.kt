@@ -69,6 +69,7 @@ class ProfileViewModel @Inject constructor(
 
     fun signOut(then: () -> Unit) = viewModelScope.launch {
         ReminderScheduler.apply(context, ReminderSettings(enabled = false))
+        `in`.kisancoldlink.app.notifications.RaithannaAlertService.stop(context)
         sessions.clearSession()
         files.clearAll()
         then()
@@ -99,10 +100,7 @@ fun ProfileScreen(onSignedOut: () -> Unit, viewModel: ProfileViewModel = hiltVie
         }
         KclCard {
             SectionTitle(stringResource(R.string.language))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LanguageButton(stringResource(R.string.language_telugu), language == AppLanguage.TELUGU, Modifier.weight(1f)) { viewModel.setLanguage(AppLanguage.TELUGU) }
-                LanguageButton(stringResource(R.string.language_english), language == AppLanguage.ENGLISH, Modifier.weight(1f)) { viewModel.setLanguage(AppLanguage.ENGLISH) }
-            }
+            `in`.kisancoldlink.app.features.onboarding.LanguagePicker(language) { viewModel.setLanguage(it) }
         }
         KclCard {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

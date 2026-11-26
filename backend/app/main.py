@@ -36,9 +36,15 @@ async def security_headers(request: Request, call_next):
 API = "/api/v1"
 for r in (
     health.router, markets.router, commodities.router, prices.router,
-    agriculture.router, predictions.router, sources.router, decision.router, device.router, lots.router, mobile.router,
+    agriculture.router, predictions.router, sources.router, decision.router, device.router, lots.router, lots.cold_router, mobile.router,
 ):
     app.include_router(r, prefix=API)
+
+
+@app.on_event("startup")
+def _start_background_jobs() -> None:
+    from app.services import lot_service
+    lot_service.start_auto_call_loop()  # Raithanna's automatic calls (ADR-040)
 
 
 @app.get("/", include_in_schema=False)

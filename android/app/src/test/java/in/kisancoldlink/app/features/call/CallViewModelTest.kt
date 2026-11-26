@@ -159,4 +159,30 @@ class CallViewModelTest {
         player.finish() // late completion is ignored
         assertEquals(CallPhase.CALL_COMPLETED, vm.state.value.phase)
     }
+
+    @Test fun progressiveLevelsSummaryThenMarketThenAllInChunks() {
+        val vm = vm()
+        vm.start(); player.finish(); vm.pressOne(); player.finish()
+        assertEquals(1, vm.state.value.segment?.level)
+        vm.focusMarket()
+        assertEquals(AdvisoryStage.MARKET to "A", advisories.requested.last().first to advisories.lastMarket)
+        player.finish()
+        vm.allMarkets(fromStart = true)
+        assertEquals(0, advisories.lastOffset); player.finish()
+        assertEquals(3, vm.state.value.segment?.nextOffset)
+        vm.allMarkets(fromStart = false) // continues where it stopped
+        assertEquals(3, advisories.lastOffset); player.finish()
+        assertEquals(null, vm.state.value.segment?.nextOffset)
+        vm.finish()
+        assertEquals(CallPhase.PLAYING_GOODBYE, vm.state.value.phase)
+    }
+
+    @Test fun replayRepeatsLastLevel() {
+        val vm = vm()
+        vm.start(); player.finish(); vm.pressOne(); player.finish()
+        vm.focusMarket(); player.finish()
+        vm.replay()
+        assertEquals(CallPhase.PLAYING_REPORT, vm.state.value.phase)
+        assertEquals("MARKET.mp3", player.played.last())
+    }
 }

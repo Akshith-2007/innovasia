@@ -87,6 +87,7 @@ fun HomeContent(state: LotUiState, onCall: () -> Unit, onRetry: () -> Unit) {
                 Text(stringResource(R.string.brand_tagline), style = MaterialTheme.typography.bodySmall, color = KclColors.Muted)
             }
         }
+        CallPermissionsCard()
         LotCard(detail, state.language)
         TodaysMarket(detail)
         RecommendationCard(detail)
@@ -140,9 +141,9 @@ fun MarketSnapshotCard(snap: MarketSnapshot, mirror: Boolean, modifier: Modifier
         KeyValue(stringResource(R.string.per_kg_label), stringResource(R.string.per_kg, Money.perKg(snap.modalPrice)))
         snap.minPrice?.let { KeyValue(stringResource(R.string.min_price), stringResource(R.string.per_quintal, Money.inr(it))) }
         snap.maxPrice?.let { KeyValue(stringResource(R.string.max_price), stringResource(R.string.per_quintal, Money.inr(it))) }
-        Text(stringResource(R.string.observed_on, Dates.display(snap.date, locale)), style = MaterialTheme.typography.bodyMedium)
-        Pill(stringResource(if (snap.live) R.string.source_live else R.string.source_stored),
-            if (snap.live) KclColors.Sage else KclColors.DangerSoft, if (snap.live) KclColors.ForestDeep else KclColors.Danger)
+        // Live = published on data.gov.in today; otherwise a short, honest date chip.
+        Pill(if (snap.live) stringResource(R.string.source_live) else stringResource(R.string.source_stored, Dates.display(snap.date, locale)),
+            KclColors.Sage, if (snap.live) KclColors.Forest else KclColors.ForestDeep)
         if (mirror || snap.fromMirror) Text(stringResource(R.string.source_mirror), style = MaterialTheme.typography.bodySmall, color = KclColors.Muted)
     }
 }
@@ -170,3 +171,29 @@ fun RecommendationCard(detail: LotDetail) {
 }
 
 fun formatTime(millis: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))
+
+/** Shown until Raithanna can ring like a real call from the background (ADR-034). Re-checked on every resume. */
+@Composable
+fun CallPermissionsCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val tick = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { tick.intValue++; onPauseOrDispose { } }
+    val P = `in`.kisancoldlink.app.notifications.CallPermissions
+    val missing = androidx.compose.runtime.remember(tick.intValue) {
+        buildList {
+            if (!P.notifications(context)) add(R.string.perm_notifications to P.notificationSettings(context))
+            if (!P.overlay(context)) add(R.string.perm_overlay to P.overlaySettings(context))
+            if (!P.fullScreen(context)) add(R.string.perm_full_screen to P.fullScreenSettings(context))
+        }
+    }
+    if (missing.isEmpty()) return
+    KclCard(Modifier.testTag("call_permissions"), tint = KclColors.DangerSoft) {
+        SectionTitle(stringResource(R.string.perm_title))
+        Text(stringResource(R.string.perm_body), style = MaterialTheme.typography.bodyMedium)
+        missing.forEach { (label, intent) ->
+            `in`.kisancoldlink.app.core.design.SecondaryButton(stringResource(label), {
+                runCatching { context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            })
+        }
+    }
+}

@@ -29,14 +29,23 @@ class Settings(BaseSettings):
     device_key: str = ""
     device_offline_after_seconds: int = 30
     # Raithanna mobile advisory (ADR-030). Empty secret = mobile endpoints disabled.
+    # Crops an admin may register farmer lots for (ADR-032). Only those with forecastable mandis are offered.
+    lot_commodities: str = "Tomato,Green Chilli,Brinjal,Cabbage,Carrot,Maize"
     mobile_link_secret: str = ""
     aws_region: str = "us-east-1"
     bedrock_model_id: str = ""  # empty = deterministic template narration only
     bedrock_timeout_seconds: float = 40.0
+    tts_provider: str = "auto"  # auto = Azure if key set, else Edge TTS; or azure | edge | none (ADR-031)
     azure_speech_key: str = ""
     azure_speech_region: str = ""
     azure_voice_te: str = "te-IN-MohanNeural"
     azure_voice_en: str = "en-IN-PrabhatNeural"
+    azure_voice_kn: str = "kn-IN-GaganNeural"   # ADR-040
+    azure_voice_hi: str = "hi-IN-MadhurNeural"
+    # Raithanna calls farmers on his own when their best option changes (ADR-040); only these crops.
+    auto_call_commodities: str = "Tomato,Green Chilli,Brinjal,Maize"
+    auto_call_check_minutes: float = 10
+    auto_call_change_pct: float = 5
 
     data_dir: Path = BACKEND_DIR / "data"
     models_dir: Path = BACKEND_DIR / "models"

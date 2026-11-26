@@ -18,7 +18,7 @@ from app.core.config import get_settings
 from app.core.exceptions import AppError, NotConfiguredError
 from app.services.advisory_script import Language
 
-TTS_VERSION = "azure-v1"
+TTS_VERSION = "tts-v2"  # the provider name is part of every cache key
 OUTPUT_FORMAT = "audio-24khz-48kbitrate-mono-mp3"
 
 
@@ -38,15 +38,15 @@ class TextToSpeechProvider(Protocol):
 class AzureSpeechProvider:
     name = "azure"
 
-    def __init__(self, key: str, region: str, voice_te: str, voice_en: str, timeout: float = 30.0) -> None:
+    def __init__(self, key: str, region: str, voices: dict[str, str], timeout: float = 30.0) -> None:
         self.key, self.region, self.timeout = key, region, timeout
-        self.voices = {"te": voice_te, "en": voice_en}
+        self.voices = voices
 
     def voice(self, lang: Language) -> str:
         return self.voices[lang]
 
     def synthesize(self, text: str, lang: Language) -> bytes:
-        locale = "te-IN" if lang == "te" else "en-IN"
+        locale = f"{lang}-IN"  # te-IN, en-IN, kn-IN, hi-IN
         ssml = (f"<speak version='1.0' xml:lang='{locale}'><voice name='{self.voice(lang)}'>"
                 f"<prosody rate='-8%'>{escape(text)}</prosody></voice></speak>")
         try:
@@ -65,11 +65,61 @@ class AzureSpeechProvider:
         return r.content
 
 
+class EdgeTtsProvider:
+    """Free Microsoft Edge "Read aloud" voices via the edge-tts library (ADR-031).
+
+    Unofficial and demo-only: no key, no SLA, may stop working if Microsoft changes the service.
+    Same neural voice names as Azure, so switching to Azure keeps the same voices.
+    """
+
+    name = "edge"
+
+    def __init__(self, voices: dict[str, str], timeout: float = 30.0) -> None:
+        self.voices = voices
+        self.timeout = timeout
+
+    def voice(self, lang: Language) -> str:
+        return self.voices[lang]
+
+    def synthesize(self, text: str, lang: Language) -> bytes:
+        import asyncio
+
+        import edge_tts  # imported lazily: only needed when this provider is used
+
+        async def run() -> bytes:
+            out = bytearray()
+            async for chunk in edge_tts.Communicate(text, self.voice(lang), rate="-8%").stream():
+                if chunk["type"] == "audio":
+                    out += chunk["data"]
+            return bytes(out)
+
+        try:
+            data = asyncio.run(asyncio.wait_for(run(), self.timeout))  # sync routes run in a worker thread
+        except asyncio.TimeoutError as exc:
+            raise TtsError("Edge TTS timed out.") from exc
+        except Exception as exc:  # network, protocol change, blocked service
+            raise TtsError(f"Edge TTS failed: {type(exc).__name__}.") from exc
+        if not data:
+            raise TtsError("Edge TTS returned no audio.")
+        return data
+
+
 def provider() -> TextToSpeechProvider:
+    """Azure when AZURE_SPEECH_KEY + REGION are set; otherwise free Edge voices; TTS_PROVIDER can force one."""
     s = get_settings()
-    if not (s.azure_speech_key.strip() and s.azure_speech_region.strip()):
-        raise NotConfiguredError("Azure Speech is not configured (AZURE_SPEECH_KEY, AZURE_SPEECH_REGION).")
-    return AzureSpeechProvider(s.azure_speech_key.strip(), s.azure_speech_region.strip(), s.azure_voice_te, s.azure_voice_en)
+    choice = s.tts_provider.strip().lower() or "auto"
+    has_azure = bool(s.azure_speech_key.strip() and s.azure_speech_region.strip())
+    if choice == "none":
+        raise NotConfiguredError("Text-to-speech is turned off (TTS_PROVIDER=none).")
+    if choice == "azure" or (choice == "auto" and has_azure):
+        if not has_azure:
+            raise NotConfiguredError("Azure Speech is not configured (AZURE_SPEECH_KEY, AZURE_SPEECH_REGION).")
+        return AzureSpeechProvider(s.azure_speech_key.strip(), s.azure_speech_region.strip(), _voices(s))
+    return EdgeTtsProvider(_voices(s))
+
+
+def _voices(s) -> dict[str, str]:
+    return {"te": s.azure_voice_te, "en": s.azure_voice_en, "kn": s.azure_voice_kn, "hi": s.azure_voice_hi}
 
 
 def audio_dir() -> Path:
@@ -87,7 +137,7 @@ def synthesize_cached(identity: str, stage: str, lang: Language, script: str,
     """(cache key, voice). Generates the MP3 only if this exact script/voice/version is not cached yet."""
     tts = tts or provider()
     voice = tts.voice(lang)
-    key = audio_key(identity, stage, lang, voice, script)
+    key = audio_key(identity, stage, lang, f"{tts.name}:{voice}", script)
     path = audio_dir() / f"{key}.mp3"
     if not path.exists():
         data = tts.synthesize(script, lang)
